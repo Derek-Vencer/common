@@ -3000,7 +3000,22 @@ bool app_ble_stub_adv_activity_prepare(ble_adv_activity_t *adv)
 
     local_name = gap_local_le_name(&local_name_len);
 
-    if ((local_name != NULL) && (local_name_len > 0))
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    // GAP can still supply the old default after an OTA upgrade.
+    if (local_name != NULL &&
+        local_name_len == sizeof("LE nwm CLIPS") - 1 &&
+        memcmp(local_name, "LE nwm CLIPS", local_name_len) == 0)
+    {
+        local_name = NTT_DEFAULT_BLE_NAME;
+        local_name_len = sizeof(NTT_DEFAULT_BLE_NAME) - 1;
+    }
+#endif
+    if ((local_name != NULL) && (local_name_len > 0)
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+        && !gap_dt_buf_find_type(&adv_param->scan_rsp_data,
+                                GAP_DT_COMPLETE_LOCAL_NAME, 0)
+#endif
+       )
     {
         gap_dt_add_data_type(&adv_param->scan_rsp_data,GAP_DT_COMPLETE_LOCAL_NAME,(const uint8_t *)local_name,local_name_len);
     }

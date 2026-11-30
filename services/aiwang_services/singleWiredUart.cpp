@@ -128,7 +128,6 @@ static bool s_ntt_pair_led_cmd_valid = false;
 extern "C" bool ntt_auto_pairing_led_active(void);
 extern bool ntt_user_manual_pairing_request;
 #define NTT_DEFAULT_BT_NAME     "nwm CLIPS"
-#define NTT_DEFAULT_BLE_NAME    "LE nwm CLIPS"
 
 #ifdef DISABLE_GOC_UART_LOG
 

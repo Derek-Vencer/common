@@ -545,23 +545,35 @@ int factory_section_set_ble_name(const char *name, int len)
 }
 
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+/*
+ * Old OTA images retain the original factory sector. Map only the old
+ * product default to the new name in RAM, without erasing Flash or
+ * changing independently provisioned BLE names.
+ */
+const char *ntt_ble_normalize_legacy_name(const char *name)
+{
+    static const char default_name[sizeof(((factory_section_t *)0)->data.rev2_ble_name)] =
+        NTT_DEFAULT_BLE_NAME;
+    if (name != NULL && strcmp(name, "LE nwm CLIPS") == 0)
+    {
+        return default_name;
+    }
+    return name;
+}
+#endif
+
 uint8_t* factory_section_get_ble_name(void)
 {
-    if (factory_section_p)
+    const char *name = BLE_DEFAULT_NAME;
+    if (factory_section_p && nv_record_dev_rev != 1)
     {
-        if (1 == nv_record_dev_rev)
-        {
-            return (uint8_t *)BLE_DEFAULT_NAME;
-        }
-        else
-        {
-            return (uint8_t *)&(factory_section_p->data.rev2_ble_name);
-        }
+        name = (const char *)&factory_section_p->data.rev2_ble_name;
     }
-    else
-    {
-        return (uint8_t *)BLE_DEFAULT_NAME;
-    }
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    name = ntt_ble_normalize_legacy_name(name);
+#endif
+    return (uint8_t *)name;
 }
 
 uint32_t factory_section_get_version(void)

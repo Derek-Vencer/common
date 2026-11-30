@@ -107,7 +107,12 @@ const struct HAL_KEY_GPIOKEY_CFG_T cfg_hw_gpio_key_cfg[CFG_HW_GPIOKEY_NUM] = {
 
 // bt config
 const char *BT_LOCAL_NAME = TO_STRING(BT_DEV_NAME) "\0";
+#if defined(SUPPORT_SINGLE_WIRE_COM)
+static const char ntt_default_ble_name[32] = "nwm CLIPS";
+const char *BLE_DEFAULT_NAME = ntt_default_ble_name;
+#else
 const char *BLE_DEFAULT_NAME = "BES_BLE";
+#endif
 uint8_t ble_global_addr[6] = {
 #ifdef BLE_DEV_ADDR
     BLE_DEV_ADDR

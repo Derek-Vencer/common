@@ -80,6 +80,10 @@ int factory_section_set_bt_address(uint8_t* btAddr);
 int factory_section_set_ble_address(uint8_t * bleAddr);
 uint8_t* factory_section_get_bt_name(void);
 uint8_t* factory_section_get_ble_name(void);
+#define NTT_DEFAULT_BLE_NAME "nwm CLIPS"
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+const char *ntt_ble_normalize_legacy_name(const char *name);
+#endif
 int factory_section_set_ble_name(const char *name,int len);
 uint32_t factory_section_get_version(void);
 uint8_t* factory_section_get_default_peer_bt_address(void);

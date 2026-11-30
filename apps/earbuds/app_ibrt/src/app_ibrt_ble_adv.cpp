@@ -256,13 +256,13 @@ void app_ibrt_ble_adv_para_data_init(void)
     /*
      * Append the complete BLE local name from Factory Sector.
      *
-     * For "LE nwm CLIPS":
+     * For "nwm CLIPS":
      *
      * Manufacturer Data = 17 bytes
      * Name AD Header    =  2 bytes
-     * Local Name        = 12 bytes
+     * Local Name        =  9 bytes
      * --------------------------------
-     * Total             = 31 bytes
+     * Total             = 28 bytes
      */
     if ((ble_name_in_nv != NULL) &&
         (nameLen > 0))

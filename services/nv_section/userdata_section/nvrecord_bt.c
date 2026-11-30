@@ -1138,6 +1138,10 @@ bool nvrec_dev_localname_addr_init(dev_addr_name *dev)
         bt_set_local_name(classics_bt_name);
         bt_set_local_address(dev->btd_addr);
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+        // OTA must expose the new default even with the legacy factory name.
+        dev->ble_name = ntt_ble_normalize_legacy_name(dev->ble_name);
+#endif
         bt_set_ble_local_name(dev->ble_name);
         bt_set_ble_local_address(dev->ble_addr);
     }
@@ -1429,14 +1433,15 @@ char *nvrec_dev_get_bt_name(void)
 
 const char *nvrec_dev_get_ble_name(void)
 {
-    if ((NVREC_DEV_VERSION_1 == nv_record_dev_rev) || (!dev_sector_valid))
+    const char *name = BLE_DEFAULT_NAME;
+    if ((NVREC_DEV_VERSION_1 != nv_record_dev_rev) && dev_sector_valid)
     {
-        return BLE_DEFAULT_NAME;
+        name = (const char *)(&__factory_start[rev2_dev_ble_name]);
     }
-    else
-    {
-        return (const char *)(&__factory_start[rev2_dev_ble_name]);
-    }
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    name = ntt_ble_normalize_legacy_name(name);
+#endif
+    return name;
 }
 
 #ifdef APP_SOUND_ENABLE

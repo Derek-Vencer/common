@@ -64,6 +64,9 @@
 
 #include "apps.h"
 #include "bes_gap_api.h"
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+#include "factory_section.h"
+#endif
 #ifdef BESUI_STEREO_EN
 #include "stereo_prompt.h"
 #include "stereo_key.h"
@@ -871,6 +874,13 @@ void besui_app_clear_all_nvrecord(void)
      */
     factory_section_set_bt_name(NTT_FACTORY_DEFAULT_NAME,
                                 strlen(NTT_FACTORY_DEFAULT_NAME) + 1);
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (factory_section_get_version() >= 2)
+    {
+        factory_section_set_ble_name(NTT_DEFAULT_BLE_NAME,
+                                     sizeof(NTT_DEFAULT_BLE_NAME));
+    }
+#endif
 
     app_reset_factory_timer_onoff();
 
