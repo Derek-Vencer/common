@@ -58,6 +58,8 @@
 #endif
 
 
+// Track the existing I2C open result for read-only shutdown diagnostics.
+static bool g_ntt_icp1205_i2c_ready = false;
 static osThreadId charger_manager_thread_id = NULL;
 static void charger_manager_handler_thread(const void *arg);
 osThreadExDef(charger_manager_handler_thread, osPriorityNormal, 1, 1024*3, "charger_manager_thread", 1U);
@@ -83,6 +85,7 @@ void ICP1205_BES_I2c_Init(void)
 
     DBGPRINT("%s", __func__);
 
+	g_ntt_icp1205_i2c_ready = false;
 	hal_i2c_close(HAL_I2C_ID_3);
     hal_iomux_init(pinmux_iic, ARRAY_SIZE(pinmux_iic));
 
@@ -95,6 +98,7 @@ void ICP1205_BES_I2c_Init(void)
     i2c_cfg.addr_as_slave  = 0;
     i2c_cfg.rising_time_ns = 0;
     uint32_t ret = hal_i2c_open(HAL_I2C_ID_3, &i2c_cfg);
+    g_ntt_icp1205_i2c_ready = (ret == 0);
     printf("%s open I2C : 0x%x", __func__, ret);
 	(void)ret;
 }
@@ -140,6 +144,74 @@ uint32_t readDataFrom_ICP1205(unsigned char reg, unsigned char *data, unsigned c
  ** \return read status 0 success ,others failed
  ******************************************************************************/
 static bool IntReqHasEnable = false;
+
+/*
+ * Diagnostic only. BEFORE is sampled before app_deinit(), AFTER immediately
+ * before pmu_shutdown(). No charge/communication register is written here.
+ * A nonzero I2C return means the register value is invalid; decoded bits
+ * are printed as -1 instead of reporting a false success.
+ */
+void ntt_icp1205_shutdown_diag(bool final_snapshot)
+{
+    if (!final_snapshot)
+    {
+        DBGPRINT("[NTT_ICP1205_SHUTDOWN] BEGIN latch=%d charger=%d",
+            pmu_ntt_case_closed_latch_get(), pmu_charger_get_status());
+    }
+    if (!g_ntt_icp1205_i2c_ready)
+    {
+        DBGPRINT("[NTT_ICP1205_SHUTDOWN] %s I2C_NOT_READY",
+            final_snapshot ? "COMPLETE" : "BEFORE");
+        return;
+    }
+
+    uint8_t reg10 = 0xFF;
+    uint8_t reg00 = 0xFF;
+    uint32_t ret10 = readDataFrom_ICP1205(ICP1205_COMM_CON, &reg10, 1);
+    uint32_t ret00 = readDataFrom_ICP1205(ICP1205_CHRG_CON1, &reg00, 1);
+    int transparent = (ret10 == 0) ? !!(reg10 & COMMCON_BUSY_STS) : -1;
+    int charge_en = (ret00 == 0) ? !!(reg00 & CHRGCON1_CHRG_EN) : -1;
+    int recharge_en = (ret00 == 0) ? !!(reg00 & CHRGCON1_RECHRG_EN) : -1;
+
+    if (!final_snapshot)
+    {
+        DBGPRINT("[NTT_ICP1205_SHUTDOWN] REG10_BEFORE=0x%02X read_ret=0x%X TRANSPARENT=%d",
+            reg10, (unsigned int)ret10, transparent);
+        DBGPRINT("[NTT_ICP1205_SHUTDOWN] REG00_BEFORE=0x%02X read_ret=0x%X CHRG_EN=%d RECHRG_EN=%d",
+            reg00, (unsigned int)ret00, charge_en, recharge_en);
+        return;
+    }
+
+    // Status observation, not an attempted exit or enable operation.
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] EXIT_COMM_MODE action=READ_ONLY TRANSPARENT=%d read_ret=0x%X 1WIRE=%d",
+        transparent, (unsigned int)ret10, ntt_1wire_is_active());
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] CHARGE_ENABLE action=READ_ONLY CHRG_EN=%d RECHRG_EN=%d read_ret=0x%X",
+        charge_en, recharge_en, (unsigned int)ret00);
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] REG10_AFTER=0x%02X read_ret=0x%X",
+        reg10, (unsigned int)ret10);
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] REG00_AFTER=0x%02X read_ret=0x%X",
+        reg00, (unsigned int)ret00);
+
+    uint8_t sts1 = 0xFF, sts2 = 0xFF, sts3 = 0xFF;
+    uint32_t ret1 = readDataFrom_ICP1205(ICP1205_CHRG_STS1, &sts1, 1);
+    uint32_t ret2 = readDataFrom_ICP1205(ICP1205_CHRG_STS2, &sts2, 1);
+    uint32_t ret3 = readDataFrom_ICP1205(ICP1205_CHRG_STS3, &sts3, 1);
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] CHRG_STS1=0x%02X read_ret=0x%X state=%d",
+        sts1, (unsigned int)ret1, (ret1 == 0) ? (int)(sts1 & CHRGSTS1_CHRGSTS_BITS) : -1);
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] CHRG_STS2=0x%02X read_ret=0x%X VIN=%d UVLO=%d OVP=%d SHORT=%d",
+        sts2, (unsigned int)ret2,
+        (ret2 == 0) ? !!(sts2 & CHRGSTS2_VIN_STS) : -1,
+        (ret2 == 0) ? !!(sts2 & CHRGSTS2_VIN_UVLO_STS) : -1,
+        (ret2 == 0) ? !!(sts2 & CHRGSTS2_VIN_OVP_STS) : -1,
+        (ret2 == 0) ? !!(sts2 & CHRGSTS2_SHORT_STS) : -1);
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] CHRG_STS3=0x%02X read_ret=0x%X VIN2BAT_0P15=%d ITERM=%d",
+        sts3, (unsigned int)ret3,
+        (ret3 == 0) ? !!(sts3 & CHRGSTS3_VIN2BAT_0P15CMP) : -1,
+        (ret3 == 0) ? !!(sts3 & CHRGSTS3_ITERM_STS) : -1);
+    DBGPRINT("[NTT_ICP1205_SHUTDOWN] COMPLETE latch=%d charger=%d read_ok=%d",
+        pmu_ntt_case_closed_latch_get(), pmu_charger_get_status(),
+        ret10 == 0 && ret00 == 0 && ret1 == 0 && ret2 == 0 && ret3 == 0);
+}
 
 static void ICP1205_GPIO_INT_IRQ_Disable(enum HAL_GPIO_PIN_T pin)
 {

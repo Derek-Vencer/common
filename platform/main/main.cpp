@@ -74,6 +74,9 @@ extern "C" {
 #include "twsui_comm.h"
 #include "besui_common.h"
 #endif
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+extern "C" void ntt_icp1205_shutdown_diag(bool final_snapshot);
+#endif
 extern "C" bool ntt_case_poweroff_is_open_cancelled(void);
 extern "C" void log_dump_init(void);
 extern "C" void crash_dump_init(void);
@@ -576,6 +579,16 @@ int main(void)
          }
     }
     system_shutdown_wdt_config(10);
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    // Sample the existing charger settings before the normal deinit sequence.
+    bool ntt_icp1205_diag_started = false;
+    if ((sys_case == 1 || sys_case == 0) &&
+        pmu_ntt_case_closed_latch_get() && !app_is_dut_timeout_shutdown())
+    {
+        ntt_icp1205_shutdown_diag(false);
+        ntt_icp1205_diag_started = true;
+    }
+#endif
 #ifdef SLIM_BTC_ONLY
     app_deinit_btc(ret);
 #else
@@ -643,6 +656,17 @@ int main(void)
         }
 #endif
 
+        // Read-only charger snapshot after deinit, before the PMU powers off.
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+        if (case_latch && !dut_timeout_shutdown)
+        {
+            if (!ntt_icp1205_diag_started)
+            {
+                ntt_icp1205_shutdown_diag(false);
+            }
+            ntt_icp1205_shutdown_diag(true);
+        }
+#endif
         pmu_shutdown();
     }
     else if (sys_case == 2)
