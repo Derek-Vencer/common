@@ -1788,6 +1788,18 @@ uint8_t app_battery_get_app_percent(void)
     return percent;
 }
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(IBRT) && defined(APP_BATTERY_ENABLE) && defined(IS_BES_BATTERY_MANAGER_ENABLED)
+/* HFP follows the same physical-ear percentage and RAM discharge filter
+ * as Sparrow 0x31/0x32. Keep the existing local-ear reporting policy. */
+uint8_t ntt_hfp_get_app_battery_percent(void)
+{
+    if (!app_battery_is_measurement_valid())
+        return 0xFF;
+
+    return ntt_app_battery_local_apply(app_battery_get_app_percent());
+}
+#endif
+
 uint8_t app_battery_get_display_percent(void)
 {
     uint8_t level =

@@ -122,6 +122,9 @@ uint8_t app_battery_get_percent(void);
 uint8_t app_battery_get_app_percent(void);
 uint8_t app_battery_get_precise_percent(void);
 bool app_battery_is_measurement_valid(void);
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(IBRT) && defined(APP_BATTERY_ENABLE) && defined(IS_BES_BATTERY_MANAGER_ENABLED)
+uint8_t ntt_hfp_get_app_battery_percent(void);
+#endif
 
 /*
  * Battery 0x31 proactive-notify bridges.

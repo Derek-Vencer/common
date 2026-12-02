@@ -177,6 +177,22 @@ osTimerId   app_hfp_audio_closed_delay_resume_ble_adv_timer_id = NULL;
 
 static uint8_t report_battery_level = 0xff;
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(IBRT) && defined(APP_BATTERY_ENABLE) && defined(IS_BES_BATTERY_MANAGER_ENABLED)
+#define NTT_HFP_APP_BAT_ALIGN 1
+/* Track the existing BLE/GFPS side reports separately from the aligned
+ * HFP wire level. Do not change their original level or conversion. */
+static uint8_t g_ntt_hfp_aux_level[BT_DEVICE_NUM];
+static bool g_ntt_hfp_aux_valid[BT_DEVICE_NUM];
+
+static uint8_t ntt_hfp_app_percent_to_legacy_level(uint8_t percent)
+{
+    /* IPHONEACCEV: 0=10%, 1=20%, ... 9=100%.
+     * Round UP to the next 10% bucket; 11..20 must not report 10%.
+     * The legacy protocol has no separate 0% level. */
+    return percent == 0 ? 0 : (uint8_t)((percent - 1) / 10);
+}
+#endif
+
 WEAK void app_bt_delay_send_hfp_hold_callback(void const *param)
 {
  
@@ -242,6 +258,10 @@ void app_hfp_set_battery_level(uint8_t level)
 int app_hfp_battery_report_reset(uint8_t bt_device_id)
 {
     app_bt_get_device(bt_device_id)->battery_level = 0xff;
+#ifdef NTT_HFP_APP_BAT_ALIGN
+    if (bt_device_id < BT_DEVICE_NUM)
+        g_ntt_hfp_aux_valid[bt_device_id] = false;
+#endif
     return 0;
 }
 
@@ -373,6 +393,24 @@ int app_hfp_battery_report(uint8_t level)
         return -1;
 
     uint8_t percent = (level >= 9) ? 100 : (level * 10);
+    uint8_t hfp_level = level;
+    uint8_t hfp_percent = percent;
+
+#ifdef NTT_HFP_APP_BAT_ALIGN
+    /* Apply at the actual TX path: periodic ADC reports and the existing
+     * HFP connect/reconnect queue must use the same APP battery source.
+     * Do not enable new protocol features or change the queue format. */
+    const uint8_t app_percent = ntt_hfp_get_app_battery_percent();
+    if (app_percent > 100)
+    {
+        DEBUG_INFO(0, "[NTT_HFP_BAT] skip: APP battery not ready");
+        return -1;
+    }
+    hfp_level = ntt_hfp_app_percent_to_legacy_level(app_percent);
+    hfp_percent = (uint8_t)((hfp_level + 1) * 10);
+    DEBUG_INFO(0, "[NTT_HFP_BAT] APP=%d legacy=%d HFP_TARGET=%d old_level=%d",
+               app_percent, hfp_level, hfp_percent, level);
+#endif
 
     bthost_cfg_t* bt_host_cfg = bt_host_get_cfg();
 
@@ -386,21 +424,41 @@ int app_hfp_battery_report(uint8_t level)
 
         if (btif_get_hf_chan_state(chan) == BT_HFP_CHAN_STATE_OPEN)
         {
-            if (!bt_host_cfg->apple_hf_at_support || btif_hf_is_hf_indicators_support(chan))
+            const bool hfp_changed = app_bt_get_device(i)->battery_level != hfp_level;
+#ifdef NTT_HFP_APP_BAT_ALIGN
+            /* Reset per mobile: one phone's send result must not update
+             * another phone's HFP cache. */
+            status = BT_STS_FAILED;
+            const bool aux_changed = !g_ntt_hfp_aux_valid[i] ||
+                                     g_ntt_hfp_aux_level[i] != level;
+#else
+            const bool aux_changed = hfp_changed;
+#endif
+            const bool use_indicators = !bt_host_cfg->apple_hf_at_support ||
+                                        btif_hf_is_hf_indicators_support(chan);
+            const bool use_apple = !use_indicators && btif_hf_is_batt_report_support(chan);
+
+            if (use_indicators)
             {
-                if (app_bt_get_device(i)->battery_level != level)
+                if (aux_changed)
                 {
 #if defined(BLE_BATT_ENABLE)
                     DEBUG_INFO(0,"[BLE_BATT] dev=%d level=%d percent=%d tws=%d",i,level,percent,bts_tws_if_is_tws_link_connected());
                     app_ble_report_battery_level(i, percent);
 #endif
+                }
 
-                    status = btif_hf_update_indicators_batt_level(chan,percent);
+                if (hfp_changed)
+                {
+#ifdef NTT_HFP_APP_BAT_ALIGN
+                    DEBUG_INFO(0, "[NTT_HFP_BAT] TX dev=%d existing_percent_path=%d", i, hfp_percent);
+#endif
+                    status = btif_hf_update_indicators_batt_level(chan,hfp_percent);
                 }
             }
-            else if (btif_hf_is_batt_report_support(chan))
+            else if (use_apple)
             {
-                if (app_bt_get_device(i)->battery_level != level)
+                if (aux_changed)
                 {
 #ifdef GFPS_ENABLED
                     gfps_send_battery_levels(SET_BT_ID(i));
@@ -410,20 +468,37 @@ int app_hfp_battery_report(uint8_t level)
                     DEBUG_INFO(0,"[BLE_BATT] dev=%d level=%d percent=%d tws=%d",i,level,percent,bts_tws_if_is_tws_link_connected());
                     app_ble_report_battery_level(i, percent);
 #endif
+                }
 
+                if (hfp_changed)
+                {
 #ifdef __INTERACTION_CUSTOMER_AT_COMMAND__
-                    status = Send_customer_battery_report_AT_command(chan,level);
+                    status = Send_customer_battery_report_AT_command(chan,hfp_level);
 #endif
-
-                    status = btif_hf_batt_report(chan,level);
+#ifdef NTT_HFP_APP_BAT_ALIGN
+                    DEBUG_INFO(0, "[NTT_HFP_BAT] TX dev=%d IPHONEACCEV_LEVEL=%d target=%d",
+                               i, hfp_level, hfp_percent);
+#endif
+                    status = btif_hf_batt_report(chan,hfp_level);
                 }
             }
 
-            DEBUG_INFO(0,"[NTT_BAT][07_HFP_SEND] dev=%d level=%d status=%d",i, level, status);
+#ifdef NTT_HFP_APP_BAT_ALIGN
+            /* Keep the pre-existing side reports on the original level.
+             * A bucket unchanged for HFP need not suppress a BLE update. */
+            if ((use_indicators || use_apple) && aux_changed &&
+                (!hfp_changed || status == BT_STS_PENDING))
+            {
+                g_ntt_hfp_aux_level[i] = level;
+                g_ntt_hfp_aux_valid[i] = true;
+            }
+#endif
+
+            DEBUG_INFO(0,"[NTT_BAT][07_HFP_SEND] dev=%d level=%d status=%d",i, hfp_level, status);
 
             if (BT_STS_PENDING == status)
             {
-                app_bt_get_device(i)->battery_level = level;
+                app_bt_get_device(i)->battery_level = hfp_level;
             }
             else
             {
@@ -437,6 +512,9 @@ int app_hfp_battery_report(uint8_t level)
 #endif
 
             app_bt_get_device(i)->battery_level = 0xFF;
+#ifdef NTT_HFP_APP_BAT_ALIGN
+            g_ntt_hfp_aux_valid[i] = false;
+#endif
             nRet = -1;
         }
     }
@@ -2085,6 +2163,9 @@ void app_hfp_init(void)
             curr_device->hf_audio_state = BT_HFP_AUDIO_DISCON,
             curr_device->hf_conn_flag = false;
             curr_device->battery_level = 0xff;
+#ifdef NTT_HFP_APP_BAT_ALIGN
+            g_ntt_hfp_aux_valid[i] = false;
+#endif
             curr_device->clcc_timer =  osTimerCreate(osTimer(APP_HFP_GET_CLCC_TIMER), osTimerOnce, (void*)curr_device);
             if (i == 0)
             {
