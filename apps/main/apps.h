@@ -38,6 +38,17 @@ int app_shutdown(void);
 int app_shutdown_for_dut_timeout(void);
 bool app_is_dut_timeout_shutdown(void);
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+enum NTT_PROTECTION_SHUTDOWN_REASON_T
+{
+    NTT_PROTECT_TEMPERATURE = 1,
+    NTT_PROTECT_LOW_VOLTAGE = 2,
+};
+/* Safe to request from a GPADC callback; shutdown runs in main context. */
+void app_shutdown_for_protection(enum NTT_PROTECTION_SHUTDOWN_REASON_T reason,
+                                 uint16_t sample_mv);
+#endif
+
 int app_reset(void);
 
 void app_10_second_timer_check(void);

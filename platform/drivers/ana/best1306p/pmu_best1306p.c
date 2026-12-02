@@ -1227,24 +1227,61 @@ bool pmu_boot_first_power_up(void)
  */
 #define NTT_CASE_CLOSED_LATCH_BIT        (1U << 14)
 
+/* RAM-only interlock. The existing retained bit is still bit14.
+ * Do not permanently disable future intentional case/power-key wakeup. */
+static volatile bool g_ntt_protection_shutdown_pending = false;
+
+bool pmu_ntt_protection_shutdown_is_pending(void)
+{
+    return g_ntt_protection_shutdown_pending;
+}
+
 void pmu_ntt_case_closed_latch_set(bool closed)
 {
+    uint32_t lock = int_lock();
+    if (!closed && g_ntt_protection_shutdown_pending)
+    {
+        int_unlock(lock);
+        PMU_INFO_TRACE(0, "[NTT_PROTECT] IGNORE latch clear while shutdown pending");
+        return;
+    }
+
     uint16_t val = 0;
-    pmu_read(PMU_REG_NOT_RESET_61, &val);
+    int read_ret = pmu_read(PMU_REG_NOT_RESET_61, &val);
     uint16_t old_val = val;
+    int write_ret = read_ret;
+    if (read_ret == 0)
+    {
+        if (closed)
+            val |= NTT_CASE_CLOSED_LATCH_BIT;
+        else
+            val &= ~NTT_CASE_CLOSED_LATCH_BIT;
+        write_ret = pmu_write(PMU_REG_NOT_RESET_61, val);
+    }
+    int_unlock(lock);
+
     PMU_INFO_TRACE(0,"[NTT_CASE_LATCH][SET] req=%d old=0x%04X caller=%p",closed,old_val,__builtin_return_address(0));
-
-    if (closed)
+    if (write_ret != 0)
     {
-        val |= 0x4000;
+        PMU_INFO_TRACE(2,"[NTT_CASE_LATCH] WRITE FAILED read=%d write=%d",read_ret,write_ret);
+        return;
     }
-    else
-    {
-        val &= ~0x4000;
-    }
+    PMU_INFO_TRACE(0,"[NTT_CASE_LATCH][SET] req=%d old=0x%04X new=0x%04X latch=%d",closed,old_val,val,!!(val & NTT_CASE_CLOSED_LATCH_BIT));
+}
 
-    pmu_write(PMU_REG_NOT_RESET_61, val);
-    PMU_INFO_TRACE(0,"[NTT_CASE_LATCH][SET] req=%d old=0x%04X new=0x%04X latch=%d",closed,old_val,val,!!(val & 0x4000));
+bool pmu_ntt_protection_shutdown_begin(void)
+{
+    uint32_t lock = int_lock();
+    if (g_ntt_protection_shutdown_pending)
+    {
+        int_unlock(lock);
+        return false;
+    }
+    /* Set interlock before exposing the shutdown request. */
+    g_ntt_protection_shutdown_pending = true;
+    pmu_ntt_case_closed_latch_set(true);
+    int_unlock(lock);
+    return true;
 }
 
 bool pmu_ntt_case_closed_latch_get(void)
@@ -1972,6 +2009,14 @@ void pmu_shutdown(void)
 
 void pmu_reboot(void)
 {
+    /* A reset requested by another path cannot override a safety trip. */
+    if (pmu_ntt_protection_shutdown_is_pending())
+    {
+        pmu_ntt_case_closed_latch_set(true);
+        PMU_INFO_TRACE_IMM(0, "[NTT_PROTECT] PMU reboot blocked -> power off");
+        pmu_sys_ctrl(true);
+        return;
+    }
     pmu_sys_ctrl(false);
 }
 

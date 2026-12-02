@@ -137,6 +137,43 @@ void system_get_fwversion(uint8_t *fw_rev_0, uint8_t *fw_rev_1,
 
 static osThreadId main_thread_tid = NULL;
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+static volatile enum NTT_PROTECTION_SHUTDOWN_REASON_T g_ntt_protection_reason =
+    (enum NTT_PROTECTION_SHUTDOWN_REASON_T)0;
+
+extern "C" void app_shutdown_for_protection(
+    enum NTT_PROTECTION_SHUTDOWN_REASON_T reason, uint16_t sample_mv)
+{
+    uint32_t lock = int_lock();
+    bool first = pmu_ntt_protection_shutdown_begin();
+    /* A critical voltage takes priority even if NTC triggered first. */
+    if (first || reason == NTT_PROTECT_LOW_VOLTAGE)
+        g_ntt_protection_reason = reason;
+    int_unlock(lock);
+
+    if (!first)
+        return;
+
+    TR_INFO(TR_MOD(MAIN), "[NTT_PROTECT] REQUEST reason=%d sample_mv=%u latch=%d",
+            reason, sample_mv, pmu_ntt_case_closed_latch_get());
+    /* CMSIS signal setting is permitted from ADC/IRQ context. Do not
+     * call the normal system_shutdown priority-changing API here. */
+    if (main_thread_tid != NULL)
+        osSignalSet(main_thread_tid, 0x4);
+}
+
+static void ntt_protection_force_poweroff(void)
+{
+    /* Reassert immediately before PMU poweroff, even if a case event or
+     * a reset signal arrived during the normal shutdown sequence. */
+    pmu_ntt_case_closed_latch_set(true);
+    hal_sw_bootmode_clear(HAL_SW_BOOTMODE_REBOOT);
+    TR_INFO(TR_MOD(MAIN), "[NTT_PROTECT] FINAL_POWEROFF reason=%d latch=%d",
+            g_ntt_protection_reason, pmu_ntt_case_closed_latch_get());
+    pmu_shutdown();
+}
+#endif
+
 extern "C" int system_shutdown(void)
 {
     TR_INFO(TR_MOD(MAIN), "system_shutdown!!");
@@ -556,6 +593,15 @@ int main(void)
 #ifndef __POWERKEY_CTRL_ONOFF_ONLY__
             osSignalClear (main_thread_tid, 0x0f);
 #endif
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+            /* An IRQ may request protection during app_init, before the
+             * normal main wait loop or while the old signal is cleared. */
+            if (pmu_ntt_protection_shutdown_is_pending())
+            {
+                sys_case = 1;
+                break;
+            }
+#endif
             //wait any signal
             evt = osSignalWait(0x0, osWaitForever);
 
@@ -578,6 +624,21 @@ int main(void)
             }
          }
     }
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+    {
+        sys_case = 1;
+        if (g_ntt_protection_reason == NTT_PROTECT_LOW_VOLTAGE)
+        {
+            /* At <0% do not spend several seconds on prompts, role
+             * switching or new NV flushes at an unsafe supply voltage. */
+            TR_INFO(TR_MOD(MAIN), "[NTT_PROTECT] LOW_VOLTAGE fast shutdown");
+            ntt_protection_force_poweroff();
+            return 0;
+        }
+        /* Keep existing graceful deinit for temperature protection. */
+    }
+#endif
     system_shutdown_wdt_config(10);
 #if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
     // Sample the existing charger settings before the normal deinit sequence.
@@ -613,6 +674,15 @@ int main(void)
 
     TR_INFO(TR_MOD(MAIN), "byebye~~~ %d\n", sys_case);
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+    {
+        /* Protection always wins over the case-open -> reboot policy,
+         * including a trip received while deinit was running. */
+        ntt_protection_force_poweroff();
+        return 0;
+    }
+#endif
     if ((sys_case == 1) || (sys_case == 0))
     {
         bool case_latch = pmu_ntt_case_closed_latch_get();

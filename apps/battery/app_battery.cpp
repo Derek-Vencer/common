@@ -90,6 +90,12 @@ extern "C" bool app_usbaudio_mode_on(void);
 #define APP_BATTERY_ERR_MV (2800)
 #endif
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+/* Both precise and APP voltage curves define 0% at 3200mV.
+ * Compare physical ADC voltage, not the unsigned/clamped percentage. */
+#define NTT_BATTERY_ZERO_PERCENT_MV (3200)
+#endif
+
 #ifndef APP_BATTERY_MIN_MV
 #define APP_BATTERY_MIN_MV (3656)//3350
 #endif
@@ -343,6 +349,9 @@ static void ntt_battery_role_pending_clear(void)
     g_low_bat_role_switch_pending_since = 0;
 }
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+/* No prompt/role-switch delay for a critical battery protection trip. */
+#else
 #define NTT_LOW_BAT_POWEROFF_DELAY_MS    (4000)
 
 static osTimerId ntt_low_bat_poweroff_timer = NULL;
@@ -358,6 +367,8 @@ static void ntt_low_bat_poweroff_timer_handler(void const *argument)
 #endif
 }
 
+#endif
+
 static volatile bool g_ntt_case_fast_prompt_enabled = false;
 
 extern "C" bool ntt_case_fast_prompt_is_enabled(void)
@@ -365,7 +376,10 @@ extern "C" bool ntt_case_fast_prompt_is_enabled(void)
     return g_ntt_case_fast_prompt_enabled;
 }
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+#else
 osTimerDef(NTT_LOW_BAT_POWEROFF_TIMER,ntt_low_bat_poweroff_timer_handler);
+#endif
 
 /*
  * NTT Battery Role Switch Protection
@@ -931,6 +945,10 @@ static bool ntt_case_fast_remove_guard(void)
 
 static void earBudsCloseOff_PogonIn_handler(void const *param)
 {
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+        return;
+#endif
 #ifdef IBRT
     bool role_switch_timed_out = false;
 #endif
@@ -1811,6 +1829,25 @@ void app_battery_irqhandler(uint16_t irq_val, HAL_GPADC_MV_T volt)
     uint32_t meanBattVolt = 0;
     HAL_GPADC_MV_T vbat = volt;
     BATTERY_TRACE(2,"%s %dmv app_vbat_volt_div=%d",__func__, vbat, app_vbat_volt_div);
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+        return;
+
+    /* A real low voltage must never be discarded as an invalid sample.
+     * Check before the 2800mV error gate and the five-sample boot average.
+     * HAL's error sentinel and a zero ADC sample are not valid voltages. */
+    if (vbat != HAL_GPADC_BAD_VALUE && vbat != 0)
+    {
+        const uint32_t measured_mv = (uint32_t)vbat * app_vbat_volt_div;
+        if (measured_mv < NTT_BATTERY_ZERO_PERCENT_MV)
+        {
+            BATTERY_TRACE(3, "[NTT_PROTECT] LOW_VOLTAGE mv=%u threshold=%u index=%u",
+                          measured_mv, NTT_BATTERY_ZERO_PERCENT_MV, app_battery_measure.index);
+            app_shutdown_for_protection(NTT_PROTECT_LOW_VOLTAGE, (uint16_t)measured_mv);
+            return;
+        }
+    }
+#endif
     if ((vbat == HAL_GPADC_BAD_VALUE) || ((vbat * app_vbat_volt_div) <= APP_BATTERY_ERR_MV))
     {
         app_battery_measure.cb(APP_BATTERY_STATUS_INVALID, vbat);
@@ -1905,7 +1942,11 @@ void besui_bat_timer_restart(void)
 
 static void app_battery_timer_start(enum APP_BATTERY_MEASURE_PERIODIC_T periodic)
 {
-    
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+        return;
+#endif
+
     uint32_t periodic_millisec = 0;
     /*
     * NTT Battery Boot Fast Measurement Protection
@@ -1947,6 +1988,10 @@ static void app_battery_timer_start(enum APP_BATTERY_MEASURE_PERIODIC_T periodic
 
 static void app_battery_timer_handler(void const *param)
 {
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+        return;
+#endif
 #ifdef CHARGER_1802
     charger_vbat_div_adc_enable(true);
     hal_gpadc_open(HAL_GPADC_CHAN_5, HAL_GPADC_ATP_ONESHOT, app_battery_irqhandler);
@@ -2278,6 +2323,11 @@ int app_battery_handle_process_normal(uint32_t status,  union APP_BATTERY_MSG_PR
         case APP_BATTERY_STATUS_PDVOLT:
         #ifndef BT_USB_AUDIO_DUAL_MODE
         {
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+            /* Defensive fallback for a PDVOLT event from the legacy path. */
+            app_shutdown_for_protection(NTT_PROTECT_LOW_VOLTAGE, prams.volt);
+            return 0;
+#else
             BATTERY_TRACE(2,"[NTT_LOW_BAT] PDVOLT=%d <= %d -> latch=1 + poweroff prompt",prams.volt,APP_BATTERY_PD_MV);
             if (ntt_low_bat_poweroff_timer == NULL)
             {
@@ -2320,6 +2370,7 @@ int app_battery_handle_process_normal(uint32_t status,  union APP_BATTERY_MSG_PR
                 app_shutdown();
         #endif
             }
+#endif
 
             break;
         }
@@ -2503,6 +2554,17 @@ static int app_battery_handle_process(APP_MESSAGE_BODY *msg_body)
 
     APP_BATTERY_GET_STATUS(msg_body->message_id, status);
     APP_BATTERY_GET_PRAMS(msg_body->message_id, msg_prams.prams);
+
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+    if (pmu_ntt_protection_shutdown_is_pending())
+        return 0;
+    /* Also catch legacy queued PDVOLT events in either battery state. */
+    if (status == APP_BATTERY_STATUS_PDVOLT)
+    {
+        app_shutdown_for_protection(NTT_PROTECT_LOW_VOLTAGE, msg_prams.volt);
+        return 0;
+    }
+#endif
 
     uint32_t generatedSeed = hal_sys_timer_get();
     for (uint8_t index = 0; index < sizeof(bt_global_addr); index++)

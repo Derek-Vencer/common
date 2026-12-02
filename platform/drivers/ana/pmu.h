@@ -285,6 +285,13 @@ void pmu_ntt_case_closed_latch_set(bool closed);
 
 bool pmu_ntt_case_closed_latch_get(void);
 
+#if defined(CHIP_BEST1306P)
+/* One-shot safety shutdown for this boot. Locks REG61 bit14 against
+ * unrelated case-open/OUT_CASE events until actual power-off. */
+bool pmu_ntt_protection_shutdown_begin(void);
+bool pmu_ntt_protection_shutdown_is_pending(void);
+#endif
+
 void pmu_power_key_hw_reset_enable(uint8_t seconds);
 
 void pmu_power_key_hw_reset_disable(void);
