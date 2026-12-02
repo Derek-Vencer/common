@@ -630,13 +630,13 @@ int main(void)
         sys_case = 1;
         if (g_ntt_protection_reason == NTT_PROTECT_LOW_VOLTAGE)
         {
-            /* At <0% do not spend several seconds on prompts, role
-             * switching or new NV flushes at an unsafe supply voltage. */
-            TR_INFO(TR_MOD(MAIN), "[NTT_PROTECT] LOW_VOLTAGE fast shutdown");
-            ntt_protection_force_poweroff();
-            return 0;
+            /* Restore the legacy 4s role-handover grace period. The
+             * protection latch stays set throughout the wait. Do not
+             * bypass app_deinit: it disconnects BT and plays POWER_OFF. */
+            ntt_low_voltage_shutdown_wait(ret == 0);
+            TR_INFO(TR_MOD(MAIN), "[NTT_PROTECT] LOW_VOLTAGE grace complete -> normal deinit");
         }
-        /* Keep existing graceful deinit for temperature protection. */
+        /* Both protection reasons continue through normal deinit. */
     }
 #endif
     system_shutdown_wdt_config(10);

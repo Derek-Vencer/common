@@ -47,6 +47,8 @@ enum NTT_PROTECTION_SHUTDOWN_REASON_T
 /* Safe to request from a GPADC callback; shutdown runs in main context. */
 void app_shutdown_for_protection(enum NTT_PROTECTION_SHUTDOWN_REASON_T reason,
                                  uint16_t sample_mv);
+/* Main-thread only: give the Master-to-Slave handover 4000ms before deinit. */
+void ntt_low_voltage_shutdown_wait(bool app_ready);
 #endif
 
 int app_reset(void);

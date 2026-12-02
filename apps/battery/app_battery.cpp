@@ -349,10 +349,50 @@ static void ntt_battery_role_pending_clear(void)
     g_low_bat_role_switch_pending_since = 0;
 }
 
-#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
-/* No prompt/role-switch delay for a critical battery protection trip. */
-#else
 #define NTT_LOW_BAT_POWEROFF_DELAY_MS    (4000)
+
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+/* Called in main-thread context, never from the ADC interrupt.
+ * The retained latch and one-shot protection interlock are already set.
+ * Preserve the legacy 4s grace period BEFORE app_deinit disconnects BT.
+ * app_deinit still plays the local POWER_OFF prompt and waits for it;
+ * do not queue a second prompt here. */
+extern "C" void ntt_low_voltage_shutdown_wait(bool app_ready)
+{
+    if (app_battery_timer != NULL)
+        osTimerStop(app_battery_timer);
+
+#ifdef IBRT
+    if (app_ready && bts_tws_if_is_tws_link_connected() &&
+        app_ibrt_if_get_ui_role() == TWS_UI_MASTER)
+    {
+        bool requested = app_ui_user_role_switch(false);
+        BATTERY_TRACE(1, "[NTT_PROTECT] LOW_VOLTAGE MASTER->SLAVE requested=%d", requested);
+    }
+    else
+    {
+        BATTERY_TRACE(0, "[NTT_PROTECT] LOW_VOLTAGE skip role request: not ready/master/TWS");
+    }
+#endif
+
+    BATTERY_TRACE(1, "[NTT_PROTECT] LOW_VOLTAGE grace start ms=%d",
+                  NTT_LOW_BAT_POWEROFF_DELAY_MS);
+    osDelay(NTT_LOW_BAT_POWEROFF_DELAY_MS);
+
+#ifdef IBRT
+    if (app_ready)
+    {
+        BATTERY_TRACE(2, "[NTT_PROTECT] LOW_VOLTAGE grace done role=%d tws=%d",
+                      app_ibrt_if_get_ui_role(), bts_tws_if_is_tws_link_connected());
+    }
+    else
+#endif
+    {
+        BATTERY_TRACE(0, "[NTT_PROTECT] LOW_VOLTAGE grace done");
+    }
+    /* Main now runs normal BT/audio deinit and POWER_OFF prompt. */
+}
+#else
 
 static osTimerId ntt_low_bat_poweroff_timer = NULL;
 
