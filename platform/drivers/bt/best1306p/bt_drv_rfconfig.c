@@ -884,14 +884,14 @@ void bt_drv_rf_sdk_init(void)
     btdrv_rf_customer_config.bt_tx_page_pwr = TX_PWR_8DBM;//in dbm
 
     btdrv_rf_customer_config.bt_tx_idx3_pwr = TX_PWR_12DBM;//in dbm
-    btdrv_rf_customer_config.bt_tx_idx2_pwr = TX_PWR_8DBM;//in dbm
-    btdrv_rf_customer_config.bt_tx_idx1_pwr = TX_PWR_4DBM;//in dbm
-    btdrv_rf_customer_config.bt_tx_idx0_pwr = TX_PWR_0DBM;//in dbm
+    btdrv_rf_customer_config.bt_tx_idx2_pwr = TX_PWR_10DBM;//in dbm
+    btdrv_rf_customer_config.bt_tx_idx1_pwr = TX_PWR_7DBM;//in dbm
+    btdrv_rf_customer_config.bt_tx_idx0_pwr = TX_PWR_4DBM;//in dbm
 
     btdrv_rf_customer_config.le_tx_idx3_pwr = TX_PWR_12DBM;//in dbm
-    btdrv_rf_customer_config.le_tx_idx2_pwr = TX_PWR_8DBM;//in dbm
-    btdrv_rf_customer_config.le_tx_idx1_pwr = TX_PWR_4DBM;//in dbm
-    btdrv_rf_customer_config.le_tx_idx0_pwr = TX_PWR_0DBM;//in dbm
+    btdrv_rf_customer_config.le_tx_idx2_pwr = TX_PWR_10DBM;//in dbm
+    btdrv_rf_customer_config.le_tx_idx1_pwr = TX_PWR_7DBM;//in dbm
+    btdrv_rf_customer_config.le_tx_idx0_pwr = TX_PWR_4DBM;//in dbm
     //init BT BLE convert table
     btdrv_txpwr_conv_tbl[0] = btdrv_rf_customer_config.bt_tx_idx0_pwr;
     btdrv_txpwr_conv_tbl[1] = btdrv_rf_customer_config.bt_tx_idx1_pwr;
