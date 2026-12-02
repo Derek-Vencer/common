@@ -202,6 +202,10 @@ bool ntt_app_battery_local_filter_enabled(void);
 void ntt_app_battery_case_contact_check(void);
 uint8_t ntt_app_battery_peer_get(void);
 void ntt_app_battery_peer_link_lost(void);
+/* RAM-only HFP battery balancing latch, transferred with the normal
+ * post-role-switch battery synchronization. */
+bool ntt_hfp_battery_role_is_armed(void);
+void ntt_hfp_battery_role_set_armed(bool armed);
 uint8_t app_ibrt_customif_get_tws_peer_box_battery_level(void);
 void ntt_master_sync_all_user_settings_to_peer(void);
 bool ntt_case_state_is_valid(uint8_t state);

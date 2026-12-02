@@ -82,6 +82,30 @@ static bool g_tws_peer_battery_valid = false;
 static uint8_t g_tws_peer_box_battery_level = 0xFF;
 static bool g_tws_peer_box_battery_valid = false;
 
+/* HFP balancing follows the role across swaps during a dual OUT_CASE
+ * session. A fifth optional byte is carried only when armed; the first
+ * four battery fields and the normal synchronization schedule stay intact. */
+#define NTT_HFP_BAT_ROLE_ARM_MARKER  0xA5
+static bool g_ntt_hfp_battery_role_armed = false;
+
+bool ntt_hfp_battery_role_is_armed(void)
+{
+    uint32_t lock = int_lock();
+    bool armed = g_ntt_hfp_battery_role_armed;
+    int_unlock(lock);
+    return armed;
+}
+
+void ntt_hfp_battery_role_set_armed(bool armed)
+{
+    uint32_t lock = int_lock();
+    bool changed = g_ntt_hfp_battery_role_armed != armed;
+    g_ntt_hfp_battery_role_armed = armed;
+    int_unlock(lock);
+    if (changed)
+        EARBUDS_TRACE(1, "[HFP_BAT_ROLE] ARMED=%d", armed);
+}
+
 /*
  * APP-only battery filter. Each physical ear owns its own RAM baseline,
  * regardless of UI role. Keep the original raw TWS battery for HFP and
@@ -929,12 +953,19 @@ static void ntt_tws_battery_sync_internal(uint8_t current_level,bool force)
         return;
     }
 
-    uint8_t cmd_sync_battery_level[4];
+    uint8_t cmd_sync_battery_level[5];
+    uint16_t payload_length = 4;
 
     cmd_sync_battery_level[0] = current_level;
     cmd_sync_battery_level[1] = box_level;
     cmd_sync_battery_level[2] = app_level;
     cmd_sync_battery_level[3] = app_flags;
+    if (ntt_hfp_battery_role_is_armed() && ntt_case_state_are_both_out())
+    {
+        cmd_sync_battery_level[4] = NTT_HFP_BAT_ROLE_ARM_MARKER;
+        payload_length = 5;
+        EARBUDS_TRACE(0, "[HFP_BAT_ROLE] TWS TX armed");
+    }
 
     EARBUDS_TRACE(4,"[BAT_SYNC][TX] percent=%d box=%d force=%d role=%d",
         current_level,
@@ -945,7 +976,7 @@ static void ntt_tws_battery_sync_internal(uint8_t current_level,bool force)
     EARBUDS_TRACE(4,"[NTT_BAT_DIAG][TX] role=%u battery=%u box=%u force=%u",
         (unsigned)app_ibrt_if_get_ui_role(),(unsigned)current_level,(unsigned)box_level,(unsigned)force);
 
-    tws_ctrl_send_cmd(APP_TWS_CMD_BATTERY_LEVEL_SYNC,cmd_sync_battery_level,sizeof(cmd_sync_battery_level));
+    tws_ctrl_send_cmd(APP_TWS_CMD_BATTERY_LEVEL_SYNC,cmd_sync_battery_level,payload_length);
 
     s_last_level = current_level;
     s_last_box_level = box_level;
@@ -1121,6 +1152,17 @@ static void app_ibrt_customif_sync_battery_level_send_handler(
 
     g_tws_peer_battery_level = peer_percent;
     g_tws_peer_battery_valid = true;
+
+    /* Old 1/2/4-byte packets remain valid. Only a well-formed armed
+     * extension can carry the balance session to the new Master. */
+    if (length == 5 &&
+        (p_buff[3] & NTT_APP_BAT_FLAGS_MASK) == NTT_APP_BAT_FLAG_MAGIC &&
+        p_buff[2] <= 100 && p_buff[4] == NTT_HFP_BAT_ROLE_ARM_MARKER &&
+        bts_tws_if_is_tws_link_connected() && ntt_case_state_are_both_out())
+    {
+        ntt_hfp_battery_role_set_armed(true);
+        EARBUDS_TRACE(0, "[HFP_BAT_ROLE] TWS RX armed");
+    }
 
     EARBUDS_TRACE(0,"[NTT_BAT][08_TWS_PEER_READY] peer=%d box=%d role=%d",
         g_tws_peer_battery_level,
@@ -2335,6 +2377,8 @@ void ntt_case_state_sync_local_update(bool in_case)
     }
 
     g_ntt_local_case_state = new_state;
+    if (new_state != NTT_CASE_STATE_OUT_CASE)
+        ntt_hfp_battery_role_set_armed(false);
     /* Logical OUT_CASE also supports reconnect and RSSI inference.
      * It must not enable the APP discharge-only filter by itself. */
     if (new_state == NTT_CASE_STATE_OUT_CASE)
@@ -2483,6 +2527,8 @@ static void ntt_case_state_sync_receive_handler(uint16_t rsp_seq,uint8_t *p_buff
     }
 
     g_ntt_peer_case_state = new_peer_state;
+    if (new_peer_state != NTT_CASE_STATE_OUT_CASE)
+        ntt_hfp_battery_role_set_armed(false);
     if (g_ntt_auto_pairing_led_peer)
     {
         ntt_pair_led_auto_report_fix9();

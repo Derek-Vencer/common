@@ -1648,6 +1648,7 @@ void app_ibrt_customif_tws_on_acl_state_changed(ibrt_conn_tws_conn_state_event *
         case IBRT_CONN_ACL_DISCONNECTED:
         {
             EARBUDS_TRACE(0,"[NTT_USER_SYNC] app_ibrt_customif_tws_on_acl_state_changed IBRT_CONN_ACL_DISCONNECTED");
+            ntt_hfp_battery_role_set_armed(false);
             ntt_app_battery_peer_link_lost();
             bool mobile_connected = app_bt_ibrt_has_mobile_link_connected();
             bool pairing = app_ui_in_pairing_mode();

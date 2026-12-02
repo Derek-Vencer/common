@@ -319,14 +319,29 @@ static uint8_t g_pogonin_role_switch_wait_count = 0;
 #define LOW_BAT_ROLE_SWITCH_PENDING_TIMEOUT_COUNT    (180)
 
 /*
- * ntt_low_battery_role_switch_check() is called every 10 seconds.
- * 30 calls = 300 seconds.
+ * Normal ADC interval is 10 seconds; 3 calls = 30 seconds.
  */
 #define LOW_BAT_ROLE_BATTERY_CHECK_COUNT             (3)
 
 static bool g_low_bat_role_switch_pending = false;
 static uint8_t g_low_bat_role_switch_pending_count = 0;
 static uint8_t g_low_bat_role_battery_check_count = 0;
+
+/* HFP balancing uses the existing 3-sample battery check cadence (30s
+ * in the normal 10s ADC mode). Keep the idle battery policy unchanged. */
+#define NTT_HFP_BAT_ROLE_START_PERCENT     (75)
+#define NTT_HFP_BAT_ROLE_DIFF_PERCENT      (10)
+#define NTT_HFP_BAT_ROLE_PENDING_MS        (60000)
+static bool g_low_bat_role_switch_pending_hfp = false;
+static uint32_t g_low_bat_role_switch_pending_since = 0;
+
+static void ntt_battery_role_pending_clear(void)
+{
+    g_low_bat_role_switch_pending = false;
+    g_low_bat_role_switch_pending_count = 0;
+    g_low_bat_role_switch_pending_hfp = false;
+    g_low_bat_role_switch_pending_since = 0;
+}
 
 #define NTT_LOW_BAT_POWEROFF_DELAY_MS    (4000)
 
@@ -355,10 +370,8 @@ osTimerDef(NTT_LOW_BAT_POWEROFF_TIMER,ntt_low_bat_poweroff_timer_handler);
 /*
  * NTT Battery Role Switch Protection
  *
- * Block battery-triggered role switch during:
- * 1. HFP incoming / outgoing / active call
- * 2. HFP SCO connection
- * 3. OTA firmware upgrade
+ * The legacy idle policy blocks HFP setup / call / SCO and OTA.
+ * The established HFP call has its own explicitly gated battery policy.
  */
 
 static bool ntt_battery_role_switch_hfp_busy(void)
@@ -388,6 +401,27 @@ static bool ntt_battery_role_switch_hfp_busy(void)
     return false;
 }
 
+
+/* Only an established call with SCO audio may use the HFP exception.
+ * A call setup on either mobile slot still blocks the automatic switch. */
+static bool ntt_battery_role_switch_hfp_active(void)
+{
+    bool active = false;
+    for (uint8_t device_id = 0; device_id < BT_DEVICE_NUM; device_id++)
+    {
+        struct BT_DEVICE_T *device = app_bt_get_device(device_id);
+        if (device == NULL)
+            continue;
+
+        if (device->hfchan_callSetup != BT_HF_CALLSETUP_NONE)
+            return false;
+
+        if (device->hfchan_call == BT_HFP_CALL_ACTIVE &&
+            device->hf_audio_state == BT_HFP_AUDIO_CON)
+            active = true;
+    }
+    return active;
+}
 
 static bool ntt_battery_role_switch_a2dp_streaming(void)
 {
@@ -432,185 +466,183 @@ static bool ntt_battery_role_switch_is_blocked(void)
     return false;
 }
 
-static void ntt_low_battery_role_switch_check(void)
+static void ntt_low_battery_role_switch_check(uint8_t app_percent)
 {
     uint8_t local_percent = 0xFF;
-    uint8_t peer_percent  = 0xFF;
-    TWS_UI_ROLE_E current_role;
+    uint8_t peer_percent = 0xFF;
+    bool hfp_active = ntt_battery_role_switch_hfp_active();
 
-    /* Test24-D: automatic battery role switch requires both earbuds OUT_CASE. */
+    /* Keep the existing idle entry threshold; also run the HFP policy
+     * above 75% so a new Master can continue an armed balance session. */
+    if (!hfp_active && app_percent > 75 && !g_low_bat_role_switch_pending)
+    {
+        g_low_bat_role_battery_check_count = 0;
+        return;
+    }
+
     if (!ntt_case_state_are_both_out())
     {
-        g_low_bat_role_switch_pending = false;
-        g_low_bat_role_switch_pending_count = 0;
+        ntt_battery_role_pending_clear();
         g_low_bat_role_battery_check_count = 0;
         BATTERY_TRACE(0, "[LOW_BAT_ROLE][TEST24D] BLOCK CASE local=%d peer=%d",
                       ntt_case_state_get_local(), ntt_case_state_get_peer());
         return;
     }
 
-    current_role = app_ibrt_if_get_ui_role();
-
-    /*
-     * Clear pending state after local ear becomes Slave.
-     */
+    TWS_UI_ROLE_E current_role = app_ibrt_if_get_ui_role();
     if (current_role != TWS_UI_MASTER)
     {
         if (g_low_bat_role_switch_pending)
-        {
-            BATTERY_TRACE(0,
-                          "[LOW_BAT_ROLE] switch complete, local is SLAVE");
-        }
+            BATTERY_TRACE(0, "[LOW_BAT_ROLE] switch complete, local is SLAVE");
 
-        g_low_bat_role_switch_pending = false;
-        g_low_bat_role_switch_pending_count = 0;
+        ntt_battery_role_pending_clear();
         g_low_bat_role_battery_check_count = 0;
         return;
     }
 
-    /*
-     * TWS link must be connected.
-     */
     if (!bts_tws_if_is_tws_link_connected())
     {
-        g_low_bat_role_switch_pending = false;
-        g_low_bat_role_switch_pending_count = 0;
+        ntt_battery_role_pending_clear();
         g_low_bat_role_battery_check_count = 0;
-
-        BATTERY_TRACE(0,
-                      "[LOW_BAT_ROLE] TWS disconnected, skip");
+        BATTERY_TRACE(0, "[LOW_BAT_ROLE] TWS disconnected, skip");
         return;
     }
 
-    /*
-     * Avoid repeated requests while role switch is in progress.
-     * This function is called every 10 seconds.
-     */
+    /* A single pending guard is shared by idle and HFP requests.
+     * HFP retry uses a real-time timeout, including a previous idle
+     * request that is still pending when an active call begins. */
     if (g_low_bat_role_switch_pending)
     {
-        g_low_bat_role_switch_pending_count++;
-
-        BATTERY_TRACE(2,
-                      "[LOW_BAT_ROLE] switch pending cnt=%d",
-                      g_low_bat_role_switch_pending_count);
-
-        /*
-         * If role switch does not complete within about 30 seconds,
-         * clear pending state and allow another request.
-         */
-        if (g_low_bat_role_switch_pending_count <
-            LOW_BAT_ROLE_SWITCH_PENDING_TIMEOUT_COUNT)
+        if (g_low_bat_role_switch_pending_hfp || hfp_active)
         {
+            if ((uint32_t)(hal_sys_timer_get() - g_low_bat_role_switch_pending_since) <
+                MS_TO_TICKS(NTT_HFP_BAT_ROLE_PENDING_MS))
+            {
+                BATTERY_TRACE(0, "[HFP_BAT_ROLE] switch pending");
+                return;
+            }
+            BATTERY_TRACE(0, "[HFP_BAT_ROLE] pending timeout, retry allowed");
+        }
+        else
+        {
+            g_low_bat_role_switch_pending_count++;
+            BATTERY_TRACE(1, "[LOW_BAT_ROLE] switch pending cnt=%d",
+                          g_low_bat_role_switch_pending_count);
+            if (g_low_bat_role_switch_pending_count < LOW_BAT_ROLE_SWITCH_PENDING_TIMEOUT_COUNT)
+                return;
+            BATTERY_TRACE(0, "[LOW_BAT_ROLE] switch pending timeout, retry allowed");
+        }
+        ntt_battery_role_pending_clear();
+    }
+
+    if (!hfp_active && app_percent > 75)
+    {
+        g_low_bat_role_battery_check_count = 0;
+        return;
+    }
+
+    /* Three valid ADC events; approximately 30s in normal mode. */
+    if (++g_low_bat_role_battery_check_count < LOW_BAT_ROLE_BATTERY_CHECK_COUNT)
+        return;
+
+    g_low_bat_role_battery_check_count = 0;
+    local_percent = hfp_active ? app_percent : app_battery_get_percent();
+    peer_percent = app_ibrt_customif_get_tws_peer_battery_level();
+
+    if (local_percent > 100 || peer_percent > 100)
+    {
+        BATTERY_TRACE(2, "[LOW_BAT_ROLE] invalid local=%u peer=%u", local_percent, peer_percent);
+        return;
+    }
+
+    bool hfp_was_armed = false;
+    if (hfp_active)
+    {
+        /* The APP cache is used only as a link-freshness indicator.
+         * Compare raw 0..100% on both sides, not filtered APP values. */
+        if (ntt_app_battery_peer_get() > 100)
+        {
+            BATTERY_TRACE(0, "[HFP_BAT_ROLE] BLOCK: peer battery not ready");
             return;
         }
 
-        BATTERY_TRACE(0,
-                      "[LOW_BAT_ROLE] switch pending timeout, retry allowed");
+        hfp_was_armed = ntt_hfp_battery_role_is_armed();
+        int16_t diff = (int16_t)peer_percent - (int16_t)local_percent;
+        BATTERY_TRACE(4, "[HFP_BAT_ROLE] CHECK master=%u slave=%u diff=%d armed=%d",
+                      local_percent, peer_percent, diff, hfp_was_armed);
 
-        g_low_bat_role_switch_pending = false;
-        g_low_bat_role_switch_pending_count = 0;
-    }
+        /* The first request requires Master <75% and a 10-point gap.
+         * After that the balance session follows the UI role. */
+        if ((!hfp_was_armed && local_percent >= NTT_HFP_BAT_ROLE_START_PERCENT) ||
+            diff < NTT_HFP_BAT_ROLE_DIFF_PERCENT)
+            return;
 
-    /*
-     * Battery comparison is performed once every 300 seconds.
-     *
-     * This function is called every 10 seconds:
-     * 10 seconds x 30 = 300 seconds.
-     */
-    g_low_bat_role_battery_check_count++;
-
-    if (g_low_bat_role_battery_check_count <
-        LOW_BAT_ROLE_BATTERY_CHECK_COUNT)
-    {
-        BATTERY_TRACE(1,"[LOW_BAT_ROLE] 300s check_count =%d",g_low_bat_role_battery_check_count);
-        return;
-    }
-
-    g_low_bat_role_battery_check_count = 0;
-
-    BATTERY_TRACE(0,
-                  "[LOW_BAT_ROLE] 300s battery check");
-
-    /*
-    * Local battery percentage: 0~100%.
-    */
-    local_percent = app_battery_get_percent();
-
-    /*
-    * Peer battery percentage synchronized through TWS: 0~100%.
-    * 0xFF means invalid / unavailable.
-    */
-    peer_percent = app_ibrt_customif_get_tws_peer_battery_level();
-
-    BATTERY_TRACE(2,"[LOW_BAT_ROLE] local=%d%% peer=%d%%",local_percent,peer_percent);
-
-    if (current_role == TWS_UI_MASTER)
-    {
-        if ((local_percent <= 100) && (peer_percent <= 100))
+        if (ntt_battery_role_switch_a2dp_streaming() ||
+            ota_is_in_progress() || ntt_rssi_role_switch_is_ota_locked() ||
+            !ntt_battery_role_switch_hfp_active())
         {
-            BATTERY_TRACE(2,"[LOW_BAT_ROLE] battery local=%d%% peer=%d%%",local_percent,peer_percent);
-
-            if (peer_percent < local_percent)
-            {
-                BATTERY_TRACE(2,"[LOW_BAT_ROLE] peer battery lower %d < %d",peer_percent,local_percent);
-
-                /* role switch condition */
-                return;
-            }
+            BATTERY_TRACE(0, "[HFP_BAT_ROLE] BLOCK: A2DP/OTA/call transition");
+            return;
         }
-
+    }
+    else
+    {
+        /* Preserve the original idle comparison (including equality)
+         * and the original HFP/A2DP/OTA protection. */
+        BATTERY_TRACE(2, "[LOW_BAT_ROLE] local=%d%% peer=%d%%", local_percent, peer_percent);
+        if (peer_percent < local_percent)
+        {
+            BATTERY_TRACE(2, "[LOW_BAT_ROLE] peer battery lower %d < %d", peer_percent, local_percent);
+            return;
+        }
+        if (ntt_battery_role_switch_is_blocked())
+        {
+            BATTERY_TRACE(0, "[LOW_BAT_ROLE] Role switch deferred: HFP/OTA busy");
+            return;
+        }
     }
 
-    if ((peer_percent == 0xFF) ||
-        (peer_percent > 100))
+    /* Revalidate links, role and case immediately before requesting. */
+    if (!ntt_case_state_are_both_out() ||
+        !bts_tws_if_is_tws_link_connected() ||
+        app_ibrt_if_get_ui_role() != TWS_UI_MASTER)
     {
-        BATTERY_TRACE(1,
-                      "[LOW_BAT_ROLE] invalid peer=%d",
-                      peer_percent);
+        BATTERY_TRACE(0, "[LOW_BAT_ROLE] BLOCK before request: case/link/role");
         return;
     }
 
-    BATTERY_TRACE(5,
-        "[LOW_BAT_ROLE] local=%d peer_percent=%d role=%d",
-        local_percent,
-        peer_percent,
-        current_role);
-
-    /*
-    * NTT HFP / OTA Role Switch Protection
-    *
-    * Battery comparison remains unchanged.
-    * Only block the actual role-switch request.
-    */
-    if (ntt_battery_role_switch_is_blocked())
+    if (hfp_active)
     {
-        BATTERY_TRACE(0,"[LOW_BAT_ROLE] Role switch deferred: HFP/OTA busy");
+        if (ota_is_in_progress() || ntt_rssi_role_switch_is_ota_locked() ||
+            ntt_battery_role_switch_a2dp_streaming() ||
+            !ntt_battery_role_switch_hfp_active() || ntt_app_battery_peer_get() > 100)
+            return;
 
-        /*
-        * Do not set role-switch pending.
-        *
-        * The next periodic battery check will retry
-        * after HFP / OTA becomes idle.
-        */
-        return;
+        /* Set the latch before the asynchronous request, so the old
+         * Master can transfer it in the existing post-swap battery sync.
+         * Roll it back if the SDK rejects this first request. */
+        ntt_hfp_battery_role_set_armed(true);
+        g_low_bat_role_switch_pending_hfp = true;
+        BATTERY_TRACE(2, "[HFP_BAT_ROLE] REQUEST MASTER->SLAVE master=%u slave=%u",
+                      local_percent, peer_percent);
+    }
+    else
+    {
+        if (ntt_battery_role_switch_is_blocked())
+            return;
+        BATTERY_TRACE(0, "[LOW_BAT_ROLE] peer higher -> role switch");
     }
 
-    BATTERY_TRACE(0,"[LOW_BAT_ROLE] peer higher -> role switch");
-
-    /*
-    * Set pending before sending the asynchronous role-switch request.
-    */
     g_low_bat_role_switch_pending = true;
     g_low_bat_role_switch_pending_count = 0;
-
-    if (!ntt_case_state_are_both_out())
+    g_low_bat_role_switch_pending_since = hal_sys_timer_get();
+    if (!app_ui_user_role_switch(false))
     {
-        g_low_bat_role_switch_pending = false;
-        g_low_bat_role_switch_pending_count = 0;
-        BATTERY_TRACE(0, "[LOW_BAT_ROLE][TEST24D] BLOCK CASE before request");
-        return;
+        if (hfp_active && !hfp_was_armed)
+            ntt_hfp_battery_role_set_armed(false);
+        ntt_battery_role_pending_clear();
+        BATTERY_TRACE(1, "[LOW_BAT_ROLE] request rejected hfp=%d", hfp_active);
     }
-    app_ui_user_role_switch(false);
 }
 
 #define NTT_CHARGER_READY_CHECK_MS    100
@@ -2056,7 +2088,7 @@ int app_battery_handle_process_normal(uint32_t status,  union APP_BATTERY_MSG_PR
             * Check whether Master should be switched
             * to the higher-battery peer.
             */
-            //ntt_low_battery_role_switch_check();
+            /* The shared check runs below after the valid ADC update. */
 
         #ifdef MEDIA_PLAYER_SUPPORT
 
@@ -2181,26 +2213,12 @@ int app_battery_handle_process_normal(uint32_t status,  union APP_BATTERY_MSG_PR
                             "[BAT_SYNC] skip - battery not valid");
             }
 
-            /*
-            * Battery role-switch policy:
-            *
-            * <= 75% : Start checking whether Peer should become Master.
-            * <= 50% : Continue checking with the same conditions.
-            * Low battery is naturally included in this range.
-            *
-            * Actual role switch still requires:
-            * 1. TWS connected
-            * 2. Local ear is Master
-            * 3. Peer battery is valid
-            * 4. Peer battery level is at least one level higher
-            */
-            if ((app_percent != 0xFF) && (app_percent <= 75))
+            /* The idle policy retains <=75%; the active HFP policy
+             * can continue after a role swap even above that threshold.
+             * The check owns its gates and shared pending state. */
+            if (app_percent <= 100)
             {
-                BATTERY_TRACE(2,
-                            "[BAT_ROLE_POLICY] local=%d%% -> check role switch",
-                            app_percent);
-
-                ntt_low_battery_role_switch_check();
+                ntt_low_battery_role_switch_check(app_percent);
             }
         }
 #endif
