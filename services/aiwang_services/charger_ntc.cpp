@@ -150,7 +150,7 @@ void aw_ntc_detect_process(uint16_t ad_volt)
 #if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
             /* NTC runs from the GPADC callback. The shared request sets
              * the PMU latch first and signals the main thread safely. */
-            TRACE(2, "[NTT_PROTECT] NTC trip adc=%u type=%u", ad_volt, ntc_type);
+            TR_INFO(2, "[NTT_PROTECT] NTC trip adc=%u type=%u", ad_volt, ntc_type);
             app_shutdown_for_protection(NTT_PROTECT_TEMPERATURE, ad_volt);
 #else
             printf("%s temp too high/low, poweroff!!!", __func__);
