@@ -179,8 +179,8 @@ static uint8_t report_battery_level = 0xff;
 
 #if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(IBRT) && defined(APP_BATTERY_ENABLE) && defined(IS_BES_BATTERY_MANAGER_ENABLED)
 #define NTT_HFP_APP_BAT_ALIGN 1
-/* Track the existing BLE/GFPS side reports separately from the aligned
- * HFP wire level. Do not change their original level or conversion. */
+/* Keep the existing GFPS/auxiliary trigger history separate from the
+ * aligned HFP level. System BAS must use the same display bucket as HFP. */
 static uint8_t g_ntt_hfp_aux_level[BT_DEVICE_NUM];
 static bool g_ntt_hfp_aux_valid[BT_DEVICE_NUM];
 
@@ -440,13 +440,15 @@ int app_hfp_battery_report(uint8_t level)
 
             if (use_indicators)
             {
-                if (aux_changed)
-                {
 #if defined(BLE_BATT_ENABLE)
-                    DEBUG_INFO(0,"[BLE_BATT] dev=%d level=%d percent=%d tws=%d",i,level,percent,bts_tws_if_is_tws_link_connected());
-                    app_ble_report_battery_level(i, percent);
-#endif
+                if (aux_changed || hfp_changed)
+                {
+                    /* Phone system BAS must not overwrite HFP with the
+                     * old voltage-table percentage. */
+                    DEBUG_INFO(0,"[BLE_BATT] dev=%d level=%d percent=%d tws=%d",i,hfp_level,hfp_percent,bts_tws_if_is_tws_link_connected());
+                    app_ble_report_battery_level(i, hfp_percent);
                 }
+#endif
 
                 if (hfp_changed)
                 {
@@ -463,12 +465,15 @@ int app_hfp_battery_report(uint8_t level)
 #ifdef GFPS_ENABLED
                     gfps_send_battery_levels(SET_BT_ID(i));
 #endif
+                }
 
 #if defined(BLE_BATT_ENABLE)
-                    DEBUG_INFO(0,"[BLE_BATT] dev=%d level=%d percent=%d tws=%d",i,level,percent,bts_tws_if_is_tws_link_connected());
-                    app_ble_report_battery_level(i, percent);
-#endif
+                if (aux_changed || hfp_changed)
+                {
+                    DEBUG_INFO(0,"[BLE_BATT] dev=%d level=%d percent=%d tws=%d",i,hfp_level,hfp_percent,bts_tws_if_is_tws_link_connected());
+                    app_ble_report_battery_level(i, hfp_percent);
                 }
+#endif
 
                 if (hfp_changed)
                 {
@@ -484,8 +489,8 @@ int app_hfp_battery_report(uint8_t level)
             }
 
 #ifdef NTT_HFP_APP_BAT_ALIGN
-            /* Keep the pre-existing side reports on the original level.
-             * A bucket unchanged for HFP need not suppress a BLE update. */
+            /* Retain the original auxiliary/GFPS trigger history.
+             * BAS also updates on an aligned HFP bucket transition. */
             if ((use_indicators || use_apple) && aux_changed &&
                 (!hfp_changed || status == BT_STS_PENDING))
             {

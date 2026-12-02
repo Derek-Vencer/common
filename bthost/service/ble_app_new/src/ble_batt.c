@@ -75,6 +75,7 @@ static bool app_ble_batt_server_callback(gatt_svc_t *svc, gatt_server_event_t ev
             gatt_server_char_read_t *p = param.char_read;
             if (p->character == g_ble_battery_level_character)
             {
+                DEBUG_WARNING(0, "[LOCAL_BATT][READ] instance=%d battery=%d", i, inst->battery_level);
                 gatts_send_read_rsp(p->conn->connhdl, p->token, 0, (uint8_t *)&inst->battery_level, sizeof(uint8_t));
                 return true;
             }

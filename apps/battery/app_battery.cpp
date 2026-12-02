@@ -2111,23 +2111,41 @@ int app_status_battery_report(uint8_t level)
         {
 #if defined(BLE_BATT_ENABLE)
 
-            /* BLE 使用百分比，可維持原始 level 換算 */
+            /* System BAS is a single phone-display value, not Sparrow
+             * 0x31/0x32. Match HFP even before the HFP profile connects. */
             uint8_t percent =
                 (level >= 9) ? 100 : ((level + 1) * 10);
+
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(IBRT) && defined(APP_BATTERY_ENABLE) && defined(IS_BES_BATTERY_MANAGER_ENABLED)
+            const uint8_t app_percent = ntt_hfp_get_app_battery_percent();
+            if (app_percent <= 100)
+            {
+                const uint8_t legacy_level = app_percent == 0 ? 0 :
+                                             (uint8_t)((app_percent - 1) / 10);
+                percent = (uint8_t)((legacy_level + 1) * 10);
+            }
+            else
+            {
+                percent = 0xFF;
+            }
+#endif
 
             DEBUG_WARNING(0,
                           "[BLE_BATT][STATUS] level=%d percent=%d",
                           level,
                           percent);
 
-            for (int i = 0; i < BT_DEVICE_NUM; i++)
+            if (percent <= 100)
             {
-                DEBUG_WARNING(0,
-                              "[BLE_BATT][STATUS] dev=%d report=%d%%",
-                              i,
-                              percent);
+                for (int i = 0; i < BT_DEVICE_NUM; i++)
+                {
+                    DEBUG_WARNING(0,
+                                  "[BLE_BATT][STATUS] dev=%d report=%d%%",
+                                  i,
+                                  percent);
 
-                app_ble_report_battery_level(i, percent);
+                    app_ble_report_battery_level(i, percent);
+                }
             }
 
 #endif
