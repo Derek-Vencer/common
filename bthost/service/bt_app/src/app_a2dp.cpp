@@ -392,14 +392,17 @@ void a2dp_init(void)
                 a2dp_avdtpcodec.elements,
                 a2dp_codec_elements);
 
-            /* Print the registered SBC Sink codec capability for BQB verification. */
-            DEBUG_INFO(0,
-                "[BQB_SBC_CAP] index=%d cap=%02X %02X %02X %02X",
-                i,
-                a2dp_codec_elements[0],
-                a2dp_codec_elements[1],
-                a2dp_codec_elements[2],
-                a2dp_codec_elements[3]);
+            /* Report the runtime codec elements, not the original const table. */
+            if (a2dp_avdtpcodec.elements && a2dp_avdtpcodec.elemLen == 4)
+            {
+                DEBUG_INFO(0,
+                    "[BQB_SBC_CAP] index=%d cap=%02X %02X %02X %02X",
+                    i,
+                    a2dp_avdtpcodec.elements[0],
+                    a2dp_avdtpcodec.elements[1],
+                    a2dp_avdtpcodec.elements[2],
+                    a2dp_avdtpcodec.elements[3]);
+            }
 
 #if defined(A2DP_AAC_ON)
             a2dp_codec_aac_init(i);
@@ -476,13 +479,22 @@ void a2dp_init(void)
 #define NTT_SBC_MAX_BITPOOL 35
 #define NTT_SBC_TEST_MAX_BITPOOL 53
 
+static bool dut_boot = false;
+
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+extern "C" void ntt_sbc_capture_boot_mode(uint32_t bootmode)
+{
+    // Capture before the application consumes the signaling boot flag.
+    dut_boot = (bootmode & HAL_SW_BOOTMODE_TEST_SIGNALINGMODE) != 0;
+    DEBUG_INFO(0, "[NTT_DUT_BOOT] active=%d", dut_boot ? 1 : 0);
+    DEBUG_INFO(0, "[NTT_SBC_MODE] target_max_bitpool=%d",
+        dut_boot ? NTT_SBC_TEST_MAX_BITPOOL : NTT_SBC_MAX_BITPOOL);
+}
+#endif
+
 static bool ntt_sbc_is_test_mode(void)
 {
-    // One firmware: select by runtime DUT state, never by BQB_PTS_TEST.
-    // The existing 0x10 path carries the signaling flag across PMU reboot.
-    // Latch for this boot in case the SDK consumes the boot flags later.
-    // A normal power-on starts with a fresh false RAM state.
-    static bool dut_boot = false;
+    // Keep the captured state for this boot, even after the flag is cleared.
     if (hal_sw_bootmode_get() & HAL_SW_BOOTMODE_TEST_SIGNALINGMODE)
     {
         dut_boot = true;
