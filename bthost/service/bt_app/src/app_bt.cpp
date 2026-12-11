@@ -40,6 +40,9 @@
 #include "bt_drv_interface.h"
 #include "bt_drv_reg_op.h"
 #include "app_a2dp.h"
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(BT_A2DP_SUPPORT)
+extern "C" bool ntt_dut_boot_active(void);
+#endif
 #include "app_dip.h"
 #include "app_bt_media_manager.h"
 #include "app_bt_stream.h"
@@ -5888,6 +5891,19 @@ extern "C" bool ntt_ota_mobile_reconnect_authorized(void);
 
 void app_bt_device_reconnect_handler(struct BT_DEVICE_RECONNECT_T *reconnect)
 {
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(BT_A2DP_SUPPORT)
+    if (ntt_dut_boot_active() && reconnect && reconnect->inuse &&
+        reconnect->reconnect_mode == bt_profile_reconnect_openreconnecting
+#ifdef BT_SOURCE
+        && !reconnect->for_source_device
+#endif
+        )
+    {
+        DEBUG_INFO(0, "[NTT_DUT_RECONNECT] BLOCK queued opening mobile reconnect");
+        app_bt_delete_reconnect_device(reconnect);
+        return;
+    }
+#endif
     DEBUG_INFO(3, "[NTT_RECONNECT][TEST25E] handler node=%p inuse=%d pend=%d", reconnect, reconnect->inuse, btif_me_get_pendCons());
     const bool ota_recovery = ntt_ota_mobile_reconnect_authorized();
     const bool uart07 = ntt_case_open_reconnect_authorized();
@@ -6404,6 +6420,14 @@ static bool ntt_bt_addr_is_invalid(const bt_bdaddr_t *addr)
 
 void app_bt_profile_connect_manager_opening_reconnect(void)
 {
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(BT_A2DP_SUPPORT)
+    if (ntt_dut_boot_active())
+    {
+        ntt_set_poweron_reconnect(false);
+        DEBUG_INFO(0, "[NTT_DUT_RECONNECT] BLOCK opening mobile reconnect");
+        return;
+    }
+#endif
     uint8_t ui_role = app_ibrt_if_get_ui_role();
 
     if (pmu_ntt_case_closed_latch_get())
