@@ -71,7 +71,7 @@ AUDIO_OUTPUT_MONO ?= 0
 
 AUDIO_OUTPUT_DIFF ?= 0
 
-# NTT SBC Bitpool 39 test
+# NTT runtime SBC capability wrapper (normal 35 / profile DUT 53)
 LDFLAGS_IMAGE += --wrap=btif_a2dp_register
 
 export CFG_APP_BAS ?= 1
@@ -446,7 +446,8 @@ export BLE_BATT     ?= 0
 export CRASH_REBOOT ?= 1
 #SOFTWARE_VERSION_INFO := 20
 ##uart cmd setting test
-export APP_TRACE_RX_ENABLE := 0
+# Receive NTT_PROFILE:dut / normal / status on the trace UART.
+export APP_TRACE_RX_ENABLE := 1
 export AUDIO_DYNAMIC_EQ    := 0
 ##
 export BESUI_1WIRE_EN      := 0

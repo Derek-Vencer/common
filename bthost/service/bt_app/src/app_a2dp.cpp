@@ -281,6 +281,33 @@ static void a2dp_get_codec_info(uint8_t dev_num, uint8_t *codec)
 #endif
 }
 
+#define NTT_SBC_MAX_BITPOOL 35
+#define NTT_SBC_DUT_MAX_BITPOOL 53
+
+/* RAM only: every cold/warm boot starts in normal headset mode. */
+static uint8_t ntt_sbc_codec_elements[4] = {
+    0x3F, 0xFF, 0x02, NTT_SBC_MAX_BITPOOL
+};
+
+static void ntt_sbc_apply_max_bitpool(uint8_t max_bitpool)
+{
+    codec_act_param_t action = {};
+    action.device_id = 0xFF; /* Update every registered device/SEP. */
+    action.action = CODEC_ACT_MODIFY_SBC_BITPOOL;
+    action.p.sbc_bp.min_bitpool = 0xFF; /* Preserve the registered minimum. */
+    action.p.sbc_bp.max_bitpool = max_bitpool;
+
+    /* The stack owns its registered capability: changing our buffer alone
+     * does not guarantee that GetCapabilities will advertise the new limit.
+     * All callers run in the BT thread. */
+    btif_a2dp_set_codec_parameters(&action);
+    ntt_sbc_codec_elements[3] = max_bitpool;
+}
+
+#ifdef APP_TRACE_RX_ENABLE
+static unsigned int ntt_sbc_profile_command(unsigned char *buf, unsigned int len);
+#endif
+
 static bool g_a2dp_is_inited = false;
 
 #define SBC_RET_STATUS_SUCCESS         0
@@ -396,7 +423,7 @@ void a2dp_init(void)
                 a2dp_codec_elements[0],
                 a2dp_codec_elements[1],
                 a2dp_codec_elements[2],
-                a2dp_codec_elements[3]);
+                ntt_sbc_codec_elements[3]);
 
 #if defined(A2DP_AAC_ON)
             a2dp_codec_aac_init(i);
@@ -467,14 +494,12 @@ void a2dp_init(void)
 #endif
         }
         app_bt_manager.curr_a2dp_stream_id = BT_DEVICE_ID_1;
+        ntt_sbc_apply_max_bitpool(ntt_sbc_codec_elements[3]);
+#ifdef APP_TRACE_RX_ENABLE
+        app_trace_rx_register("NTT_PROFILE", ntt_sbc_profile_command);
+#endif
     }
 }
-
-#define NTT_SBC_MAX_BITPOOL 35
-
-static uint8_t ntt_sbc_codec_elements[4] = {
-    0x3F, 0xFF, 0x02, NTT_SBC_MAX_BITPOOL
-};
 
 extern "C" bt_status_t __real_btif_a2dp_register(
     btif_a2dp_stream_t *Stream,
@@ -497,11 +522,13 @@ extern "C" bt_status_t __wrap_btif_a2dp_register(
         sep_codec->elemLen == 4 &&
         sep_codec->elements)
     {
+        const uint8_t max_bitpool = ntt_sbc_codec_elements[3];
         memcpy(ntt_sbc_codec_elements,
                sep_codec->elements,
                sizeof(ntt_sbc_codec_elements));
 
-        ntt_sbc_codec_elements[3] = NTT_SBC_MAX_BITPOOL;
+        /* Keep the current runtime mode when an SBC SEP is registered again. */
+        ntt_sbc_codec_elements[3] = max_bitpool;
 
         sep_codec->elements = ntt_sbc_codec_elements;
 
@@ -518,6 +545,74 @@ extern "C" bt_status_t __wrap_btif_a2dp_register(
         sep_priority,
         Callback);
 }
+
+#ifdef APP_TRACE_RX_ENABLE
+static void ntt_sbc_profile_command_in_bt_thread(uint32_t requested_max, uint32_t unused)
+{
+    (void)unused;
+    if (requested_max != 0)
+    {
+        /* Reject changes while a mobile/tester link (including snoop) exists.
+         * A fresh ACL/AVDTP connection must negotiate the new capability. */
+        for (int i = 0; i < BT_DEVICE_NUM; ++i)
+        {
+            struct BT_DEVICE_T *device = app_bt_get_device(i);
+            if (app_bt_is_acl_connected(i) ||
+                (device && (device->acl_is_connected || device->a2dp_conn_flag ||
+                 (device->btif_a2dp_stream && device->btif_a2dp_stream->a2dp_stream &&
+                  btif_a2dp_get_stream_state(device->btif_a2dp_stream->a2dp_stream) !=
+                      BT_A2DP_STREAM_STATE_IDLE))))
+            {
+                DEBUG_INFO(0, "[NTT_PROFILE] BUSY device=%d; disconnect phone/tester first; max_bitpool=%d",
+                    i, ntt_sbc_codec_elements[3]);
+                return;
+            }
+        }
+
+        ntt_sbc_apply_max_bitpool((uint8_t)requested_max);
+    }
+
+    DEBUG_INFO(0, "[NTT_PROFILE] mode=%s sbc_max_bitpool=%d; applies to next SBC negotiation",
+        ntt_sbc_codec_elements[3] == NTT_SBC_DUT_MAX_BITPOOL ? "DUT" : "NORMAL",
+        ntt_sbc_codec_elements[3]);
+}
+
+static unsigned int ntt_sbc_profile_command(unsigned char *buf, unsigned int len)
+{
+    if (!buf)
+    {
+        return 1;
+    }
+    /* The trace parser provides a bounded payload; allow terminal CR/LF. */
+    while (len && (buf[len - 1] == '\r' || buf[len - 1] == '\n' || buf[len - 1] == ' '))
+    {
+        --len;
+    }
+
+    uint32_t requested_max;
+    if (len == 3 && memcmp(buf, "dut", 3) == 0)
+    {
+        requested_max = NTT_SBC_DUT_MAX_BITPOOL;
+    }
+    else if (len == 6 && memcmp(buf, "normal", 6) == 0)
+    {
+        requested_max = NTT_SBC_MAX_BITPOOL;
+    }
+    else if (len == 6 && memcmp(buf, "status", 6) == 0)
+    {
+        requested_max = 0;
+    }
+    else
+    {
+        DEBUG_INFO(0, "[NTT_PROFILE] use NTT_PROFILE:dut / NTT_PROFILE:normal / NTT_PROFILE:status");
+        return 1;
+    }
+
+    app_bt_start_custom_function_in_bt_thread(requested_max, 0,
+        (uint32_t)(uintptr_t)ntt_sbc_profile_command_in_bt_thread);
+    return 0;
+}
+#endif /* APP_TRACE_RX_ENABLE */
 
 static bool a2dp_bdaddr_from_id(uint8_t id, bt_bdaddr_t *bd_addr) {
   btif_remote_device_t *remDev = NULL;
@@ -3167,19 +3262,19 @@ find_complete:
                 else
                     setconfig_codec.elements[2] = Info->p.codec->elements[2];
 
-                if (Info->p.codec->elements[3] >= a2dp_codec_elements[3])
-                    setconfig_codec.elements[3] = a2dp_codec_elements[3];////[3]:MAX_BITPOOL
+                if (Info->p.codec->elements[3] >= ntt_sbc_codec_elements[3])
+                    setconfig_codec.elements[3] = ntt_sbc_codec_elements[3];////[3]:MAX_BITPOOL
                 else
                     setconfig_codec.elements[3] = Info->p.codec->elements[3];
 
                 ///////null set situation:
                 if (setconfig_codec.elements[3] < a2dp_codec_elements[2]) {
                     setconfig_codec.elements[2] = a2dp_codec_elements[2];
-                    setconfig_codec.elements[3] = a2dp_codec_elements[3];
+                    setconfig_codec.elements[3] = ntt_sbc_codec_elements[3];
                 }
-                else if (setconfig_codec.elements[2] > a2dp_codec_elements[3]) {
-                    setconfig_codec.elements[2] = a2dp_codec_elements[3];
-                    setconfig_codec.elements[3] = a2dp_codec_elements[3];
+                else if (setconfig_codec.elements[2] > ntt_sbc_codec_elements[3]) {
+                    setconfig_codec.elements[2] = ntt_sbc_codec_elements[3];
+                    setconfig_codec.elements[3] = ntt_sbc_codec_elements[3];
                 }
                 DEBUG_INFO(3,"(d%x) !!!setconfig_codec.elements[2]:%d,setconfig_codec.elements[3]:%d",
                     device_id,setconfig_codec.elements[2],setconfig_codec.elements[3]);
