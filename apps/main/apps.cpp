@@ -20,6 +20,9 @@
 #include "hal_timer.h"
 #include "hal_trace.h"
 #include "hal_bootmode.h"
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(BT_A2DP_SUPPORT)
+extern "C" void ntt_sbc_capture_boot_mode(uint32_t bootmode);
+#endif
 #include "hal_sleep.h"
 #include "hal_uart.h"
 #include "pmu.h"
@@ -2688,6 +2691,10 @@ osPriority formerPriority = osThreadGetPriority(app_thread_id);
         MAIN_TRACE_IMM(0,"Initiative REBOOT happens!!!");
     }
 
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(BT_A2DP_SUPPORT)
+    ntt_sbc_capture_boot_mode(hal_sw_bootmode_get());
+#endif
+
     if (hal_sw_bootmode_get() & HAL_SW_BOOTMODE_TEST_MODE){
         hal_sw_bootmode_clear(HAL_SW_BOOTMODE_TEST_MODE);
         pwron_case = APP_POWERON_CASE_TEST;
@@ -2905,6 +2912,9 @@ osPriority formerPriority = osThreadGetPriority(app_thread_id);
     }
     else
     {
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+        MAIN_TRACE(0, "[NTT_DUT] HOST_STACK=SKIPPED RF_ONLY_BOOT");
+#endif
         btdrv_start_bt();
     }
 
@@ -3312,6 +3322,9 @@ osPriority formerPriority = osThreadGetPriority(app_thread_id);
         if (hal_sw_bootmode_get() & HAL_SW_BOOTMODE_TEST_SIGNALINGMODE){
             hal_sw_bootmode_clear(HAL_SW_BOOTMODE_TEST_MASK);
             app_factorymode_bt_signalingtest(NULL, NULL);
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
+            MAIN_TRACE(0, "[NTT_DUT] RF_SIGNALING_INIT_RETURNED");
+#endif
         }
         if (hal_sw_bootmode_get() & HAL_SW_BOOTMODE_TEST_NOSIGNALINGMODE){
             hal_sw_bootmode_clear(HAL_SW_BOOTMODE_TEST_MASK);
