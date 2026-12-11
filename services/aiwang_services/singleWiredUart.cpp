@@ -58,6 +58,9 @@
 #include "app_ui_api.h"
 #include "app_ui_param_config.h"
 #include "app_bt.h"
+#ifdef BT_A2DP_SUPPORT
+#include "app_a2dp.h"
+#endif
 #include "bts_bt_conn.h"
 #include "ota_spp.h"
 #include "hal_bootmode.h"
@@ -199,6 +202,7 @@ extern "C" bool ntt_ota_mobile_reconnect_authorized(void)
 #define         CMD_SEND_DUT_MODE                       0x10
 #define         CMD_SEND_EAR_PUTIN                      0x11
 #define         CMD_SEND_DTM_MODE                       0x12
+#define         CMD_SET_PROFILE_DUT                     0x13
 
 typedef enum {
 	PARSE_IDLE,
@@ -2433,6 +2437,16 @@ static void wired_uart_communication_cmd_handle_process(uint8_t *uart_cmd_dat, u
 
         break;
     }
+    /* 55 AA 13 ear mode crc8: 01 = profile DUT, 00 = normal. */
+#ifdef BT_A2DP_SUPPORT
+    case CMD_SET_PROFILE_DUT:
+        if (uart_dat_len == 6 && operateLeftOrRight != 0xFF &&
+            operateLeftOrRight == isRightEarbuds && uart_cmd_dat[4] <= 1)
+        {
+            app_a2dp_request_profile_dut(uart_cmd_dat[4] == 1, wired_uart_send_cmd_ack_ok);
+        }
+        break;
+#endif
     case CMD_SEND_DUT_MODE:
         {
             if (operateLeftOrRight == isRightEarbuds)

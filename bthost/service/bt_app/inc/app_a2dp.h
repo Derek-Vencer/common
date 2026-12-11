@@ -65,6 +65,8 @@ void avrcp_init(void);
 
 #ifdef BT_A2DP_SUPPORT
 void a2dp_init(void);
+/* The completion callback runs in the BT thread only after the mode is applied. */
+void app_a2dp_request_profile_dut(bool enable, void (*on_applied)(void));
 
 bool a2dp_is_music_ongoing(void);
 

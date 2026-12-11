@@ -546,10 +546,13 @@ extern "C" bt_status_t __wrap_btif_a2dp_register(
         Callback);
 }
 
-#ifdef APP_TRACE_RX_ENABLE
-static void ntt_sbc_profile_command_in_bt_thread(uint32_t requested_max, uint32_t unused)
+static void ntt_sbc_profile_command_in_bt_thread(void *request, void *completion, void *, void *)
 {
-    (void)unused;
+    const uint32_t requested_max = (uint32_t)(uintptr_t)request;
+    if (!g_a2dp_is_inited || !bt_host_get_cfg()->bt_sink_enable)
+    {
+        return;
+    }
     if (requested_max != 0)
     {
         /* Reject changes while a mobile/tester link (including snoop) exists.
@@ -570,6 +573,10 @@ static void ntt_sbc_profile_command_in_bt_thread(uint32_t requested_max, uint32_
         }
 
         ntt_sbc_apply_max_bitpool((uint8_t)requested_max);
+        if (completion)
+        {
+            ((void (*)(void))(uintptr_t)completion)();
+        }
     }
 
     DEBUG_INFO(0, "[NTT_PROFILE] mode=%s sbc_max_bitpool=%d; applies to next SBC negotiation",
@@ -577,6 +584,18 @@ static void ntt_sbc_profile_command_in_bt_thread(uint32_t requested_max, uint32_
         ntt_sbc_codec_elements[3]);
 }
 
+void app_a2dp_request_profile_dut(bool enable, void (*on_applied)(void))
+{
+    if (app_is_stack_ready())
+    {
+        app_bt_start_custom_function_in_bt_thread(
+            enable ? NTT_SBC_DUT_MAX_BITPOOL : NTT_SBC_MAX_BITPOOL,
+            (uint32_t)(uintptr_t)on_applied,
+            (uint32_t)(uintptr_t)ntt_sbc_profile_command_in_bt_thread);
+    }
+}
+
+#ifdef APP_TRACE_RX_ENABLE
 static unsigned int ntt_sbc_profile_command(unsigned char *buf, unsigned int len)
 {
     if (!buf)
