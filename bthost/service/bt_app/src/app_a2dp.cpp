@@ -478,24 +478,22 @@ void a2dp_init(void)
 
 static bool ntt_sbc_is_test_mode(void)
 {
-#ifdef BQB_PTS_TEST
-    // Profile qualification uses the normal host stack, not RF DUT.
-    return true;
-#else
-    // The signaling flag can be consumed before the factory state is set.
-    if (hal_sw_bootmode_get() & (HAL_SW_BOOTMODE_TEST_SIGNALINGMODE |
-                                 HAL_SW_BOOTMODE_TEST_NOSIGNALINGMODE))
+    // One firmware: select by runtime DUT state, never by BQB_PTS_TEST.
+    // The existing 0x10 path carries the signaling flag across PMU reboot.
+    // Latch for this boot in case the SDK consumes the boot flags later.
+    // A normal power-on starts with a fresh false RAM state.
+    static bool dut_boot = false;
+    if (hal_sw_bootmode_get() & HAL_SW_BOOTMODE_TEST_SIGNALINGMODE)
     {
-        return true;
+        dut_boot = true;
     }
 #ifdef __FACTORY_MODE_SUPPORT__
     if (app_factorymode_get())
     {
-        return true;
+        dut_boot = true;
     }
 #endif
-    return false;
-#endif
+    return dut_boot;
 }
 
 static uint8_t ntt_sbc_codec_elements[4] = {
@@ -534,9 +532,11 @@ extern "C" bt_status_t __wrap_btif_a2dp_register(
         sep_codec->elements = ntt_sbc_codec_elements;
 
         DEBUG_INFO(0,
-            "[NTT_SBC_WRAP] max_bitpool=%d mode=%s",
+            "[NTT_SBC_WRAP] max_bitpool=%d mode=%s cap=%02X %02X %02X %02X",
             sep_codec->elements[3],
-            test_mode ? "TEST" : "NORMAL");
+            test_mode ? "TEST" : "NORMAL",
+            sep_codec->elements[0], sep_codec->elements[1],
+            sep_codec->elements[2], sep_codec->elements[3]);
     }
 
     return __real_btif_a2dp_register(
