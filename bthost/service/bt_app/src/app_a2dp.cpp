@@ -65,6 +65,9 @@
 #include "hci_api.h"
 #include "hal_bootmode.h"
 #include "bt_drv_reg_op.h"
+#ifdef __FACTORY_MODE_SUPPORT__
+#include "app_factory.h"
+#endif
 
 #ifdef BT_USB_AUDIO_DUAL_MODE
 #include "btusb_audio.h"
@@ -471,6 +474,29 @@ void a2dp_init(void)
 }
 
 #define NTT_SBC_MAX_BITPOOL 35
+#define NTT_SBC_TEST_MAX_BITPOOL 53
+
+static bool ntt_sbc_is_test_mode(void)
+{
+#ifdef BQB_PTS_TEST
+    // Profile qualification uses the normal host stack, not RF DUT.
+    return true;
+#else
+    // The signaling flag can be consumed before the factory state is set.
+    if (hal_sw_bootmode_get() & (HAL_SW_BOOTMODE_TEST_SIGNALINGMODE |
+                                 HAL_SW_BOOTMODE_TEST_NOSIGNALINGMODE))
+    {
+        return true;
+    }
+#ifdef __FACTORY_MODE_SUPPORT__
+    if (app_factorymode_get())
+    {
+        return true;
+    }
+#endif
+    return false;
+#endif
+}
 
 static uint8_t ntt_sbc_codec_elements[4] = {
     0x3F, 0xFF, 0x02, NTT_SBC_MAX_BITPOOL
@@ -501,13 +527,16 @@ extern "C" bt_status_t __wrap_btif_a2dp_register(
                sep_codec->elements,
                sizeof(ntt_sbc_codec_elements));
 
-        ntt_sbc_codec_elements[3] = NTT_SBC_MAX_BITPOOL;
+        const bool test_mode = ntt_sbc_is_test_mode();
+        ntt_sbc_codec_elements[3] = test_mode ?
+            NTT_SBC_TEST_MAX_BITPOOL : NTT_SBC_MAX_BITPOOL;
 
         sep_codec->elements = ntt_sbc_codec_elements;
 
         DEBUG_INFO(0,
-            "[NTT_SBC_WRAP] max_bitpool=%d",
-            sep_codec->elements[3]);
+            "[NTT_SBC_WRAP] max_bitpool=%d mode=%s",
+            sep_codec->elements[3],
+            test_mode ? "TEST" : "NORMAL");
     }
 
     return __real_btif_a2dp_register(
