@@ -489,6 +489,13 @@ extern "C" void ntt_sbc_capture_boot_mode(uint32_t bootmode)
     DEBUG_INFO(0, "[NTT_DUT_BOOT] active=%d", dut_boot ? 1 : 0);
     DEBUG_INFO(0, "[NTT_SBC_MODE] target_max_bitpool=%d",
         dut_boot ? NTT_SBC_TEST_MAX_BITPOOL : NTT_SBC_MAX_BITPOOL);
+    DEBUG_INFO(0, "[NTT_DUT_RECONNECT] poweron_mobile=%s",
+        dut_boot ? "BLOCK" : "NORMAL_POLICY");
+}
+
+extern "C" bool ntt_dut_boot_active(void)
+{
+    return dut_boot;
 }
 #endif
 
