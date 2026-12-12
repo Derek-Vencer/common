@@ -293,13 +293,23 @@ static bool g_a2dp_is_inited = false;
 #define SBC_RET_STATUS_INVALID_PARM      18
 #define SBC_RET_STATUS_CONTINUE          24
 
-// PTS Test2 diagnostic build: use the SDK A2DP-only PTS peer hook.
-// Do not change DUT boot state or the global BT PTS peer callback.
-extern "C" void a2dp_register_is_pts_address_callback(bool (*cb)(void *remote));
-static bool ntt_a2dp_test2_pts_peer(void *remote)
+// PTS Test3: suppress redundant outgoing discovery on an accepted stream.
+#if defined(CHIP_BEST1306P)
+#include "a2dp_i.h"
+extern "C" int8 __real_avdtp_discover(struct avdtp_control_t *ctl);
+extern "C" int8 __wrap_avdtp_discover(struct avdtp_control_t *ctl)
 {
-    return remote != NULL;
+    if (ctl && !ctl->initiator && ctl->local_seid && ctl->remote_seid &&
+        (ctl->state == AVDTP_STATE_CONFIGURED ||
+         ctl->state == AVDTP_STATE_OPEN ||
+         ctl->state == AVDTP_STATE_STREAMING))
+    {
+        DEBUG_INFO(0, "[NTT_PTS_TEST3] skip discover state=%d", ctl->state);
+        return 0;
+    }
+    return __real_avdtp_discover(ctl);
 }
+#endif
 
 void a2dp_init(void)
 {
@@ -336,10 +346,6 @@ void a2dp_init(void)
         NULL
 #endif
         );
-
-    // Lab-only: classify A2DP peers as PTS to exercise the SDK PTS path.
-    a2dp_register_is_pts_address_callback(ntt_a2dp_test2_pts_peer);
-    DEBUG_INFO(0, "[NTT_PTS_TEST2] A2DP PTS peer hook enabled");
 
     btif_a2dp_get_codec_info_func(a2dp_get_codec_info);
 
