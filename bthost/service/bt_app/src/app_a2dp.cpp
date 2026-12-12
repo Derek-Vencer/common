@@ -293,6 +293,14 @@ static bool g_a2dp_is_inited = false;
 #define SBC_RET_STATUS_INVALID_PARM      18
 #define SBC_RET_STATUS_CONTINUE          24
 
+// PTS Test2 diagnostic build: use the SDK A2DP-only PTS peer hook.
+// Do not change DUT boot state or the global BT PTS peer callback.
+extern "C" void a2dp_register_is_pts_address_callback(bool (*cb)(void *remote));
+static bool ntt_a2dp_test2_pts_peer(void *remote)
+{
+    return remote != NULL;
+}
+
 void a2dp_init(void)
 {
     ASSERT(SBC_RET_STATUS_SUCCESS == BT_STS_SUCCESS &&
@@ -328,6 +336,10 @@ void a2dp_init(void)
         NULL
 #endif
         );
+
+    // Lab-only: classify A2DP peers as PTS to exercise the SDK PTS path.
+    a2dp_register_is_pts_address_callback(ntt_a2dp_test2_pts_peer);
+    DEBUG_INFO(0, "[NTT_PTS_TEST2] A2DP PTS peer hook enabled");
 
     btif_a2dp_get_codec_info_func(a2dp_get_codec_info);
 
