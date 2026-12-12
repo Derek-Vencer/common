@@ -476,7 +476,8 @@ void a2dp_init(void)
     }
 }
 
-#define NTT_SBC_MAX_BITPOOL 35
+// PTS Test1 only: advertise bitpool 53 in both normal and DUT boot modes.
+#define NTT_SBC_MAX_BITPOOL 53
 #define NTT_SBC_TEST_MAX_BITPOOL 53
 
 static bool dut_boot = false;
