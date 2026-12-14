@@ -2570,6 +2570,16 @@ void a2dp_callback(uint8_t device_id, a2dp_stream_t *Stream, const a2dp_callback
             break;
         case BTIF_A2DP_EVENT_AVDTP_CONNECT:
             DEBUG_INFO(3,"(d%x) ::A2DP_EVENT_AVDTP_CONNECT %d st = %p", device_id, Info->event, Stream);
+#ifdef BQB_PTS_TEST
+            // Incoming A2DP on an incoming ACL, without an established HFP/AVRCP profile.
+            // Keep the guard until ACL reset so queued connects cannot escape after CLOSE.
+            if (curr_device->acl_is_connected && curr_device->btm_conn &&
+                !btif_me_get_remote_device_initiator(curr_device->btm_conn) &&
+                !curr_device->hf_conn_flag && !curr_device->avrcp_conn_flag)
+            {
+                ntt_bqb_a2dp_set_isolation(device_id, true);
+            }
+#endif
 
 			//set_pair_status(1);
 #ifdef BT_USB_AUDIO_DUAL_MODE
