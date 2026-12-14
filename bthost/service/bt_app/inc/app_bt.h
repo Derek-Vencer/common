@@ -107,6 +107,12 @@ void app_bt_reconnect_a2dp_profile(const bt_bdaddr_t *mobile_addr, enum A2DP_ROL
 void app_bt_reconnect_hfp_profile(const bt_bdaddr_t * mobile_addr);
 void app_bt_reconnect_avrcp_profile(const bt_bdaddr_t *mobile_addr);
 
+#ifdef BQB_PTS_TEST
+void ntt_bqb_a2dp_set_isolation(uint8_t device_id, bool active);
+bool ntt_bqb_a2dp_isolated(uint8_t device_id);
+bool ntt_bqb_a2dp_isolated_byaddr(const bt_bdaddr_t *remote);
+#endif
+
 void app_bt_disconnect_a2dp_profile(a2dp_stream_t * a2dp);
 void app_bt_disconnect_avrcp_profile(btif_avrcp_channel_t * avrcp);
 void app_bt_disconnect_hfp_profile(btif_hf_channel_t * hfp);
