@@ -315,6 +315,13 @@ int app_bt_mail_process(APP_BT_MAIL* mail_p)
 #endif /* BT_A2DP_SUPPORT */
 #ifdef BT_HFP_SUPPORT
         case HF_CreateServiceLink_req:
+#ifdef BQB_PTS_TEST
+            if (ntt_bqb_a2dp_isolated_byaddr(&mail_p->param.HF_CreateServiceLink_param.Addr))
+            {
+                DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_HFP_CONNECT queued");
+                break;
+            }
+#endif
             ASSERT(mail_p->param.HF_CreateServiceLink_param.role_expected != HFP_ROLE_UNKNOWN, "%s: A2DP_ROLE shall be set! ", __func__);
             if (mail_p->param.HF_CreateServiceLink_param.role_expected == HFP_ROLE_HF)
             {
