@@ -293,24 +293,6 @@ static bool g_a2dp_is_inited = false;
 #define SBC_RET_STATUS_INVALID_PARM      18
 #define SBC_RET_STATUS_CONTINUE          24
 
-// PTS Test3: suppress redundant outgoing discovery on an accepted stream.
-#if defined(CHIP_BEST1306P)
-#include "a2dp_i.h"
-extern "C" int8 __real_avdtp_discover(struct avdtp_control_t *ctl);
-extern "C" int8 __wrap_avdtp_discover(struct avdtp_control_t *ctl)
-{
-    if (ctl && !ctl->initiator && ctl->local_seid && ctl->remote_seid &&
-        (ctl->state == AVDTP_STATE_CONFIGURED ||
-         ctl->state == AVDTP_STATE_OPEN ||
-         ctl->state == AVDTP_STATE_STREAMING))
-    {
-        DEBUG_INFO(0, "[NTT_PTS_TEST3] skip discover state=%d", ctl->state);
-        return 0;
-    }
-    return __real_avdtp_discover(ctl);
-}
-#endif
-
 void a2dp_init(void)
 {
     ASSERT(SBC_RET_STATUS_SUCCESS == BT_STS_SUCCESS &&
@@ -494,45 +476,11 @@ void a2dp_init(void)
     }
 }
 
-// PTS Test1 only: advertise bitpool 53 in both normal and DUT boot modes.
+#ifdef BQB_PTS_TEST
 #define NTT_SBC_MAX_BITPOOL 53
-#define NTT_SBC_TEST_MAX_BITPOOL 53
-
-static bool dut_boot = false;
-
-#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM)
-extern "C" void ntt_sbc_capture_boot_mode(uint32_t bootmode)
-{
-    // Capture before the application consumes the signaling boot flag.
-    dut_boot = (bootmode & HAL_SW_BOOTMODE_TEST_SIGNALINGMODE) != 0;
-    DEBUG_INFO(0, "[NTT_DUT_BOOT] active=%d", dut_boot ? 1 : 0);
-    DEBUG_INFO(0, "[NTT_SBC_MODE] target_max_bitpool=%d",
-        dut_boot ? NTT_SBC_TEST_MAX_BITPOOL : NTT_SBC_MAX_BITPOOL);
-    DEBUG_INFO(0, "[NTT_DUT_RECONNECT] poweron_mobile=%s",
-        dut_boot ? "BLOCK" : "NORMAL_POLICY");
-}
-
-extern "C" bool ntt_dut_boot_active(void)
-{
-    return dut_boot;
-}
+#else
+#define NTT_SBC_MAX_BITPOOL 35
 #endif
-
-static bool ntt_sbc_is_test_mode(void)
-{
-    // Keep the captured state for this boot, even after the flag is cleared.
-    if (hal_sw_bootmode_get() & HAL_SW_BOOTMODE_TEST_SIGNALINGMODE)
-    {
-        dut_boot = true;
-    }
-#ifdef __FACTORY_MODE_SUPPORT__
-    if (app_factorymode_get())
-    {
-        dut_boot = true;
-    }
-#endif
-    return dut_boot;
-}
 
 static uint8_t ntt_sbc_codec_elements[4] = {
     0x3F, 0xFF, 0x02, NTT_SBC_MAX_BITPOOL
@@ -563,18 +511,13 @@ extern "C" bt_status_t __wrap_btif_a2dp_register(
                sep_codec->elements,
                sizeof(ntt_sbc_codec_elements));
 
-        const bool test_mode = ntt_sbc_is_test_mode();
-        ntt_sbc_codec_elements[3] = test_mode ?
-            NTT_SBC_TEST_MAX_BITPOOL : NTT_SBC_MAX_BITPOOL;
+        ntt_sbc_codec_elements[3] = NTT_SBC_MAX_BITPOOL;
 
         sep_codec->elements = ntt_sbc_codec_elements;
 
         DEBUG_INFO(0,
-            "[NTT_SBC_WRAP] max_bitpool=%d mode=%s cap=%02X %02X %02X %02X",
-            sep_codec->elements[3],
-            test_mode ? "TEST" : "NORMAL",
-            sep_codec->elements[0], sep_codec->elements[1],
-            sep_codec->elements[2], sep_codec->elements[3]);
+            "[NTT_SBC_WRAP] max_bitpool=%d",
+            sep_codec->elements[3]);
     }
 
     return __real_btif_a2dp_register(
