@@ -11,8 +11,29 @@ ANC_CFG="ANC_ENABLE=1"
 LIB_CFG="BES_LIB_DIR=lib/bes/best1306p/PRO_0015"
 set -e
 
+# Existing customer script defaults to BQB_PTS_TEST=1.
+# Disable only the timer experiment with BQB_L2CAP_8000=0.
+# Normal release (BQB_PTS_TEST=0) always keeps the original library.
+BQB_PTS_TEST=${BQB_PTS_TEST:-1}
+BQB_L2CAP_8000=${BQB_L2CAP_8000:-1}
+case "$BQB_PTS_TEST:$BQB_L2CAP_8000" in
+    0:0|0:1|1:0|1:1) ;;
+    *) echo "BQB flags must be 0 or 1" >&2; exit 1 ;;
+esac
+
+if [[ "$BQB_PTS_TEST" == 1 && "$BQB_L2CAP_8000" == 1 &&
+      "$COMMAND" != clean && "$COMMAND" != gen_lib ]]; then
+    python3 tools/com_sdk/cust/prepare_bqb_l2cap_8000.py
+    LIB_CFG="BES_LIB_DIR=out/bqb_l2cap_8000/PRO_0015"
+fi
+if [[ "$COMMAND" == gen_lib && "$BQB_PTS_TEST" == 1 &&
+      "$BQB_L2CAP_8000" == 1 ]]; then
+    echo "gen_lib does not use the patched archive; set BQB_L2CAP_8000=0 explicitly" >&2
+    exit 1
+fi
+
 BUILD_CUSTOMER_CFG="$OTA_CFG $ENC_CFG $GFPS_CFG $ANC_CFG $LIB_CFG \
-                    POWER_ON_ENTER_TWS_PAIRING_ENABLED=1 CUSTOM_BITRATE=1 BQB_PTS_TEST=1 \
+                    POWER_ON_ENTER_TWS_PAIRING_ENABLED=1 CUSTOM_BITRATE=1 BQB_PTS_TEST=$BQB_PTS_TEST \
                     CHG_OUT_PWRON=1 AUDIO_DRC=1 AUDIO_LIMITER=0 \
                     AUDIO_DEBUG=0 AUDIO_DEBUG_CMD=0 TRACE_BUF_SIZE=40*1024"
 
