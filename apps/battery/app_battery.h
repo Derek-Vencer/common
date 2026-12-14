@@ -22,6 +22,12 @@ extern "C" {
 
 #include <stdint.h>
 
+/* NTT low-battery prompt scheduler; same build gate in both modules. */
+#if defined(CHIP_BEST1306P) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(IBRT) && defined(APP_BATTERY_ENABLE) && defined(IS_BES_BATTERY_MANAGER_ENABLED) && defined(MEDIA_PLAYER_SUPPORT)
+#define NTT_LOW_BAT_PROMPT_SYNC_ENABLED 1
+void ntt_low_bat_prompt_peer_rx(uint16_t state);
+#endif
+
 
 #define APP_BATTERY_LEVEL_MIN (0)
 

@@ -227,6 +227,9 @@ void ntt_app_battery_peer_link_lost(void)
     g_ntt_app_peer_bat_fresh = false;
     g_ntt_app_bat_force_sync = true;
     int_unlock(lock);
+#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
+    ntt_low_bat_prompt_peer_rx(0); /* Invalidate peer state, keep local cooldown. */
+#endif
 }
 
 static void ntt_app_battery_peer_receive(const uint8_t *data, uint16_t length,
@@ -1618,6 +1621,32 @@ static void ntt_a2dp_ready_receive_handler(uint16_t seq, uint8_t *data, uint16_t
     EARBUDS_TRACE(1, "[NTT_A2DP_SYNC] MASTER_READY_RX session=%u", (unsigned)session);
 }
 
+#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
+/* Separate two-byte state: no changes to BATTERY_LEVEL_SYNC or BLE payloads. */
+extern "C" bool ntt_low_bat_prompt_tws_send(uint16_t state)
+{
+    if (!bts_tws_if_is_tws_link_connected())
+        return false;
+    uint8_t data[2] = {(uint8_t)state, (uint8_t)(state >> 8)};
+    return tws_ctrl_send_cmd(APP_TWS_CMD_NTT_LOW_BAT_PROMPT_SYNC, data, sizeof(data)) == 0;
+}
+
+static void ntt_low_bat_prompt_send_handler(uint8_t *data, uint16_t length)
+{
+    app_ibrt_send_cmd_without_rsp(APP_TWS_CMD_NTT_LOW_BAT_PROMPT_SYNC, data, length);
+}
+
+static void ntt_low_bat_prompt_receive_handler(uint16_t seq, uint8_t *data, uint16_t length)
+{
+    (void)seq;
+    if (data == NULL || length != 2 || !(data[1] & 0x80) ||
+        !bts_tws_if_is_tws_link_connected())
+        return;
+    const uint16_t state = (uint16_t)data[0] | ((uint16_t)data[1] << 8);
+    ntt_low_bat_prompt_peer_rx(state);
+}
+#endif
+
 static const app_tws_cmd_instance_t g_ibrt_custom_cmd_handler_table[]=
 {
     {
@@ -1752,6 +1781,16 @@ static const app_tws_cmd_instance_t g_ibrt_custom_cmd_handler_table[]=
         app_ibrt_custom_cmd_tx_done_handler_null,
         APP_TWS_CMD_PRIO_0
     },
+#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
+    {
+        APP_TWS_CMD_NTT_LOW_BAT_PROMPT_SYNC, "NTT_LOW_BAT_PROMPT_SYNC",
+        ntt_low_bat_prompt_send_handler, ntt_low_bat_prompt_receive_handler, 0,
+        app_ibrt_custom_cmd_rsp_timeout_handler_null,
+        app_ibrt_custom_cmd_rsp_handler_null,
+        app_ibrt_custom_cmd_tx_done_handler_null,
+        APP_TWS_CMD_PRIO_0
+    },
+#endif
     {
         APP_TWS_CMD_NTT_A2DP_SLAVE_READY, "NTT_A2DP_SLAVE_READY",
         ntt_a2dp_ready_send_handler, ntt_a2dp_ready_receive_handler, 0,
