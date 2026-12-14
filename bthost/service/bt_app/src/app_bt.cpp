@@ -899,6 +899,13 @@ static bool app_bt_ntt_fix_empty_phone_cod(uint8_t device_id)
 
 bool app_bt_ntt_request_ibrt_link(uint8_t device_id)
 {
+#ifdef BQB_PTS_TEST
+    if (ntt_bqb_a2dp_isolated(device_id))
+    {
+        DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_IBRT_RECOVERY");
+        return false;
+    }
+#endif
 #ifdef IBRT
     struct BT_DEVICE_T *curr_device = NULL;
 
@@ -1066,6 +1073,13 @@ void ntt_profile_recovery_local_fallback(uint8_t device_id)
 
 bool app_bt_ntt_restart_profile_exchange(uint8_t device_id)
 {
+#ifdef BQB_PTS_TEST
+    if (ntt_bqb_a2dp_isolated(device_id))
+    {
+        DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_PROFILE_RECOVERY");
+        return false;
+    }
+#endif
     struct BT_DEVICE_T *curr_device = NULL;
     ibrt_mobile_info_t *mobile_info = NULL;
 
@@ -3716,8 +3730,51 @@ void app_bt_response_acl_conn_req(bt_bdaddr_t *remote, bool accept)
     btif_me_response_acl_conn_req(remote, accept, BTIF_BEC_LIMITED_RESOURCE);
 }
 
+#ifdef BQB_PTS_TEST
+// Per ACL, entered by an incoming A2DP negotiation. Do not affect other peers.
+static bool ntt_bqb_a2dp_isolation[BT_DEVICE_NUM] = {false};
+
+void ntt_bqb_a2dp_set_isolation(uint8_t device_id, bool active)
+{
+    if (device_id >= BT_DEVICE_NUM || ntt_bqb_a2dp_isolation[device_id] == active)
+        return;
+    ntt_bqb_a2dp_isolation[device_id] = active;
+    DEBUG_INFO(0, "[NTT_BQB_A2DP] ISOLATION_%s dev=%d", active ? "ENTER" : "EXIT", device_id);
+}
+
+bool ntt_bqb_a2dp_isolated(uint8_t device_id)
+{
+    return device_id < BT_DEVICE_NUM && ntt_bqb_a2dp_isolation[device_id] &&
+           app_bt_is_acl_connected(device_id);
+}
+
+bool ntt_bqb_a2dp_isolated_byaddr(const bt_bdaddr_t *remote)
+{
+    return remote != NULL && ntt_bqb_a2dp_isolated(app_bt_get_device_id_byaddr(remote));
+}
+
+#ifdef BT_AVRCP_SUPPORT
+static void ntt_bqb_a2dp_avrcp_connect(bt_bdaddr_t *remote)
+{
+    if (ntt_bqb_a2dp_isolated_byaddr(remote))
+    {
+        DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_AVRCP_CONNECT queued");
+        return;
+    }
+    btif_avrcp_connect(remote);
+}
+#endif
+#endif
+
 void app_bt_reconnect_hfp_profile(const bt_bdaddr_t *mobile_addr)
 {
+#ifdef BQB_PTS_TEST
+    if (ntt_bqb_a2dp_isolated_byaddr(mobile_addr))
+    {
+        DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_HFP_CONNECT");
+        return;
+    }
+#endif
     if (mobile_addr == NULL)
     {
         DEBUG_INFO(0,"[NTT_RECONNECT_R4] HFP address NULL");
@@ -3751,10 +3808,21 @@ void app_bt_disconnect_a2dp_profile(a2dp_stream_t *a2dp)
 void app_bt_reconnect_avrcp_profile(const bt_bdaddr_t *mobile_addr)
 {
 #ifdef BT_AVRCP_SUPPORT
+#ifdef BQB_PTS_TEST
+    if (ntt_bqb_a2dp_isolated_byaddr(mobile_addr))
+    {
+        DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_AVRCP_CONNECT");
+        return;
+    }
+#endif
     DEBUG_INFO(0, "app_bt_reconnect_avrcp_profile ");
     DUMP8("%02x ", mobile_addr, 6);
     struct bt_defer_param_t param_a = bt_alloc_param_size(mobile_addr, 6);
+#ifdef BQB_PTS_TEST
+    bt_defer_call_func_1((uint32_t)ntt_bqb_a2dp_avrcp_connect, param_a);
+#else
     bt_defer_call_func_1((uint32_t)btif_avrcp_connect, param_a);
+#endif
 #endif
 }
 
@@ -3768,6 +3836,13 @@ void app_bt_disconnect_avrcp_profile(btif_avrcp_channel_t *avrcp)
 void app_bt_query_hfp_sdp_when_mobile_reconnect(uint8_t device_id)
 {
 #ifdef BT_HFP_SUPPORT
+#ifdef BQB_PTS_TEST
+    if (ntt_bqb_a2dp_isolated(device_id))
+    {
+        DEBUG_INFO(0, "[NTT_BQB_A2DP] SKIP_HFP_SDP");
+        return;
+    }
+#endif
     struct BT_DEVICE_T *curr_device = app_bt_get_device(device_id);
 
     if (!curr_device || !curr_device->acl_is_connected)
@@ -9740,6 +9815,9 @@ bool app_bt_device_is_computer(uint8_t device_id)
 
 void app_bt_reset_device_info(uint8_t device_id)
 {
+#ifdef BQB_PTS_TEST
+    ntt_bqb_a2dp_set_isolation(device_id, false);
+#endif
     if(device_id == BT_DEVICE_INVALID_ID)
     {
         return;
