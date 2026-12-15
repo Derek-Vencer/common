@@ -12,25 +12,33 @@ LIB_CFG="BES_LIB_DIR=lib/bes/best1306p/PRO_0015"
 set -e
 
 # Existing customer script defaults to BQB_PTS_TEST=1.
-# Disable only the timer experiment with BQB_L2CAP_8000=0.
-# Normal release (BQB_PTS_TEST=0) always keeps the original library.
+# Independent test patches; BQB_PTS_TEST=0 uses the original vendor libraries.
 BQB_PTS_TEST=${BQB_PTS_TEST:-1}
 BQB_L2CAP_8000=${BQB_L2CAP_8000:-1}
-case "$BQB_PTS_TEST:$BQB_L2CAP_8000" in
-    0:0|0:1|1:0|1:1) ;;
-    *) echo "BQB flags must be 0 or 1" >&2; exit 1 ;;
-esac
+BQB_AAC_INVALID_DRC=${BQB_AAC_INVALID_DRC:-1}
+for flag in "$BQB_PTS_TEST" "$BQB_L2CAP_8000" "$BQB_AAC_INVALID_DRC"; do
+    case "$flag" in
+        0|1) ;;
+        *) echo "BQB flags must be 0 or 1" >&2; exit 1 ;;
+    esac
+done
 
-if [[ "$BQB_PTS_TEST" == 1 && "$BQB_L2CAP_8000" == 1 &&
-      "$COMMAND" != clean && "$COMMAND" != gen_lib ]]; then
-    python3 tools/com_sdk/cust/prepare_bqb_l2cap_8000.py
-    LIB_CFG="BES_LIB_DIR=out/bqb_l2cap_8000/PRO_0015"
-fi
 if [[ "$COMMAND" == gen_lib && "$BQB_PTS_TEST" == 1 &&
-      "$BQB_L2CAP_8000" == 1 ]]; then
-    echo "gen_lib does not use the patched archive; set BQB_L2CAP_8000=0 explicitly" >&2
+      ( "$BQB_L2CAP_8000" == 1 || "$BQB_AAC_INVALID_DRC" == 1 ) ]]; then
+    echo "gen_lib does not use patched archives; set both BQB patch flags to 0" >&2
     exit 1
 fi
+
+if [[ "$BQB_PTS_TEST" == 1 && "$COMMAND" != clean && "$COMMAND" != gen_lib ]]; then
+    if [[ "$BQB_AAC_INVALID_DRC" == 1 ]]; then
+        python3 tools/com_sdk/cust/prepare_bqb_aac_invalid_drc.py --l2cap "$BQB_L2CAP_8000"
+        LIB_CFG="BES_LIB_DIR=out/bqb_aac_invalid_drc/PRO_0015"
+    elif [[ "$BQB_L2CAP_8000" == 1 ]]; then
+        python3 tools/com_sdk/cust/prepare_bqb_l2cap_8000.py
+        LIB_CFG="BES_LIB_DIR=out/bqb_l2cap_8000/PRO_0015"
+    fi
+fi
+echo "[NTT_BQB] PTS=$BQB_PTS_TEST L2CAP_8000=$BQB_L2CAP_8000 AAC_INVALID_DRC=$BQB_AAC_INVALID_DRC"
 
 BUILD_CUSTOMER_CFG="$OTA_CFG $ENC_CFG $GFPS_CFG $ANC_CFG $LIB_CFG \
                     POWER_ON_ENTER_TWS_PAIRING_ENABLED=1 CUSTOM_BITRATE=1 BQB_PTS_TEST=$BQB_PTS_TEST \
