@@ -477,7 +477,21 @@ void app_bt_a2dp_send_key_request(uint8_t device_id, uint8_t a2dp_key)
         return;
     }
 
+#ifdef BQB_PTS_TEST
+    // AVRCP CT PTH/PTT: permit only PLAY/PAUSE without an A2DP stream.
+    // Keep the normal release path and all other keys unchanged.
+    const bool bqb_play_pause = (a2dp_key == AVRCP_KEY_PLAY ||
+                                 a2dp_key == AVRCP_KEY_PAUSE);
+    if (!curr_device->a2dp_conn_flag && bqb_play_pause &&
+        !curr_device->acl_is_connected)
+    {
+        BTAPP_TRACE(1, "[NTT_BQB_AVRCP] ACL not connected dev=%d", device_id);
+        return;
+    }
+    if (!curr_device->a2dp_conn_flag && !bqb_play_pause)
+#else
     if(!curr_device->a2dp_conn_flag)
+#endif
     {
         BTAPP_TRACE(1, "%s a2dp is not connected", __func__);
         return;
