@@ -657,6 +657,12 @@ cal_done:
 
         int result = tws_ctrl_send_cmd(APP_TWS_CMD_SET_SYNC_TIME,
                     (uint8_t *)&share_info, sizeof(BT_SYNC_TRIGGER_INFO_T) + extra_len);
+#if !defined(BQB_PTS_TEST)
+        if (opCode == APP_BT_SYNC_OP_RETRIGGER) {
+            BT_SYNC_TRACE(0, "[NTT_RETRIGGER_TX] role=%d tick=%u chl=%d extra_len=%u result=%d",
+                btRole, share_info.trigger_info.triTick, share_info.trigger_info.triChl, extra_len, result);
+        }
+#endif
 
         if (!result && (index != APP_BT_SYNC_INVALID_CHANNEL)) {
             app_bt_sync_refresh_supervison_list(true, opCode, index);
@@ -837,6 +843,13 @@ void app_bt_sync_tws_cmd_handler(uint8_t *p_buff, uint16_t length)
     btRole = btif_me_get_remote_device_role(p_ibrt_ctrl->p_tws_remote_dev);
     BT_SYNC_TRACE(4, "bt_sync_tws_cmd_handler, opCode:%d role:%d tick:%u, chl:%d", p_shareInfo->trigger_info.opCode,
         btRole, p_shareInfo->trigger_info.triTick, p_shareInfo->trigger_info.triChl);
+#if !defined(BQB_PTS_TEST)
+    if (p_shareInfo->trigger_info.opCode == APP_BT_SYNC_OP_RETRIGGER) {
+        BT_SYNC_TRACE(0, "[NTT_RETRIGGER_RX] role=%d tick=%u chl=%d extra_len=%u",
+            btRole, p_shareInfo->trigger_info.triTick, p_shareInfo->trigger_info.triChl,
+            (unsigned)(length - len_tri_info));
+    }
+#endif
 
     if (BTIF_BCR_SLAVE == btRole)
     {
