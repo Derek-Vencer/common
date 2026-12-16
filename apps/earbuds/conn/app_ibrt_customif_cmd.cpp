@@ -1618,6 +1618,28 @@ static void ntt_a2dp_ready_receive_handler(uint16_t seq, uint8_t *data, uint16_t
     EARBUDS_TRACE(1, "[NTT_A2DP_SYNC] MASTER_READY_RX session=%u", (unsigned)session);
 }
 
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+/* Test4B_Fix1: address[6], bond token, operation. No key material. */
+extern "C" void ntt_test4b_peer_rx(const uint8_t *data, uint16_t length);
+extern "C" void ntt_test4b_peer_tx(const uint8_t *data, uint16_t length)
+{
+    if (!data || length != 8 || !bts_tws_if_is_tws_link_connected()) return;
+    uint8_t packet[8];
+    memcpy(packet, data, sizeof(packet));
+    tws_ctrl_send_cmd(APP_TWS_CMD_NTT_A2DP_NORM, packet, sizeof(packet));
+}
+static void ntt_test4b_send_handler(uint8_t *data, uint16_t length)
+{
+    if (data && length == 8)
+        app_ibrt_send_cmd_without_rsp(APP_TWS_CMD_NTT_A2DP_NORM, data, length);
+}
+static void ntt_test4b_receive_handler(uint16_t seq, uint8_t *data, uint16_t length)
+{
+    (void)seq;
+    ntt_test4b_peer_rx(data, length);
+}
+#endif
+
 static const app_tws_cmd_instance_t g_ibrt_custom_cmd_handler_table[]=
 {
     {
@@ -1752,6 +1774,16 @@ static const app_tws_cmd_instance_t g_ibrt_custom_cmd_handler_table[]=
         app_ibrt_custom_cmd_tx_done_handler_null,
         APP_TWS_CMD_PRIO_0
     },
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+    {
+        APP_TWS_CMD_NTT_A2DP_NORM, "NTT_A2DP_NORM",
+        ntt_test4b_send_handler, ntt_test4b_receive_handler, 0,
+        app_ibrt_custom_cmd_rsp_timeout_handler_null,
+        app_ibrt_custom_cmd_rsp_handler_null,
+        app_ibrt_custom_cmd_tx_done_handler_null,
+        APP_TWS_CMD_PRIO_0
+    },
+#endif
     {
         APP_TWS_CMD_NTT_A2DP_SLAVE_READY, "NTT_A2DP_SLAVE_READY",
         ntt_a2dp_ready_send_handler, ntt_a2dp_ready_receive_handler, 0,
