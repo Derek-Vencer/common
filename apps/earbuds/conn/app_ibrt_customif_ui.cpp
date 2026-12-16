@@ -555,7 +555,12 @@ EARBUDS_TRACE(0,
  */
 
 #define NTT_AFH_MONITOR_INTERVAL_MS     1000
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+#define NTT_AFH_MONITOR_DURATION_MS     60000
+extern "C" void ntt_handover_diag_event(uint32_t phase, uint32_t role);
+#else
 #define NTT_AFH_MONITOR_DURATION_MS     20000
+#endif
 
 static osTimerId ntt_afh_monitor_timer = NULL;
 
@@ -610,10 +615,14 @@ static void ntt_afh_monitor_timer_handler(void const *argument)
      * Existing function dispatches AFH reading
      * to the Bluetooth thread.
      */
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+    ntt_handover_diag_event(8, ntt_afh_monitor_elapsed_ms);
+#else
     ntt_afh_read_all_maps();
+#endif
 
     /*
-     * Stop after the 60-second sample.
+     * Stop after the final sample.
      */
     if (ntt_afh_monitor_elapsed_ms >= NTT_AFH_MONITOR_DURATION_MS)
     {
@@ -652,13 +661,20 @@ void ntt_afh_monitor_start(void)
 
     ntt_afh_monitor_elapsed_ms = 0;
     ntt_afh_monitor_running = true;
-    EARBUDS_TRACE(0,"[NTT_AFH_MON] START duration=20s interval=1s");
+    EARBUDS_TRACE(0,"[NTT_AFH_MON] START duration=%u ms interval=%u ms",
+                  (unsigned)NTT_AFH_MONITOR_DURATION_MS,
+                  (unsigned)NTT_AFH_MONITOR_INTERVAL_MS);
 
     /*
      * Initial sample at t=0.
      */
     EARBUDS_TRACE(0,"[NTT_AFH_MON] SAMPLE t=0 ms");
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+    // A2DP_START_BASELINE is already queued by the streaming callback.
+    EARBUDS_TRACE(0,"[NTT_TEST4A_AFH] t=0 use A2DP_START_BASELINE");
+#else
     ntt_afh_read_all_maps();
+#endif
 
     /*
      * Start periodic sampling.
@@ -1219,7 +1235,9 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
             * Only monitor the actual AFH Channel Map.
             */
 
-            //ntt_afh_monitor_start();
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            ntt_afh_monitor_start();
+#endif
 
             break;
         case IBRT_CONN_A2DP_SUSPENED:
@@ -1227,7 +1245,9 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
             if (app_bt_audio_count_streaming_a2dp() == 0)
             {
                 EARBUDS_TRACE(0,"[NTT_AFH_MON] A2DP suspended, stop monitor");
-                //ntt_afh_monitor_stop();
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+                ntt_afh_monitor_stop();
+#endif
             }
 
             break;
@@ -1237,7 +1257,9 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
 			{
                 bt_drv_reg_op_afh_assess_en(false);
                 EARBUDS_TRACE(0,"[NTT_AFH_MON] A2DP closed, stop monitor");
-                //ntt_afh_monitor_stop();            
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+                ntt_afh_monitor_stop();
+#endif
 			}
             break;
         default:
