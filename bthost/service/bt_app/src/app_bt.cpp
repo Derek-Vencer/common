@@ -332,7 +332,7 @@ static void ntt_afh_hci_callback(uint16_t opcode,struct hci_cmd_evt_param_t *par
         param->cmpl_event == NULL ||
         param->cmpl_event_len < 14)
     {
-        DEBUG_INFO(2,"[NTT_AFH] invalid response evt=%d len=%d",param->event_code,param->cmpl_event_len);
+        REL_TRACE(0, "[NTT_AFH] invalid response evt=%d len=%d",param->event_code,param->cmpl_event_len);
         return;
     }
 
@@ -361,16 +361,16 @@ static void ntt_afh_hci_callback(uint16_t opcode,struct hci_cmd_evt_param_t *par
 
     if (status != 0)
     {
-        DEBUG_INFO(3,"[NTT_AFH] %s handle=0x%04X status=%d",link, handle, status);
+        REL_TRACE(0, "[NTT_AFH] %s handle=0x%04X status=%d",link, handle, status);
         return;
     }
 
     uint8_t channels = ntt_afh_count_channels(map);
     (void)channels;
 
-    DEBUG_INFO(4,"[NTT_AFH] %s handle=0x%04X mode=%d channels=%d",link, handle, mode, channels);
-    DEBUG_INFO(5,"[NTT_AFH] MAP=%02X %02X %02X %02X %02X",map[0], map[1], map[2], map[3], map[4]);
-    DEBUG_INFO(5,"[NTT_AFH] MAP=%02X %02X %02X %02X %02X",map[5], map[6], map[7], map[8], map[9]);
+    REL_TRACE(0, "[NTT_AFH] %s handle=0x%04X mode=%d channels=%d",link, handle, mode, channels);
+    REL_TRACE(0, "[NTT_AFH] MAP=%02X %02X %02X %02X %02X",map[0], map[1], map[2], map[3], map[4]);
+    REL_TRACE(0, "[NTT_AFH] MAP=%02X %02X %02X %02X %02X",map[5], map[6], map[7], map[8], map[9]);
 }
 
 /*
@@ -383,7 +383,7 @@ static void ntt_afh_read_peer_map_bt_thread(uint32_t param0,uint32_t param1)
 
     if (!bts_tws_if_is_tws_link_connected())
     {
-        DEBUG_INFO(0, "[NTT_AFH] TWS not connected");
+        REL_TRACE(0, "[NTT_AFH] TWS not connected");
         return;
     }
 
@@ -391,17 +391,17 @@ static void ntt_afh_read_peer_map_bt_thread(uint32_t param0,uint32_t param1)
 
     if (handle == BT_INVALID_CONN_HANDLE)
     {
-        DEBUG_INFO(0, "[NTT_AFH] invalid TWS handle");
+        REL_TRACE(0, "[NTT_AFH] invalid TWS handle");
         return;
     }
 
     uint8_t cmd_params[2];
     cmd_params[0] = (uint8_t)(handle & 0xFF);
     cmd_params[1] = (uint8_t)((handle >> 8) & 0xFF);
-    DEBUG_INFO(1,"[NTT_AFH] READ PEER handle=0x%04X",handle);
+    REL_TRACE(0, "[NTT_AFH] READ PEER handle=0x%04X",handle);
     bt_status_t ret = hci_send_command_with_callback(NTT_AFH_READ_OPCODE,cmd_params,sizeof(cmd_params),ntt_afh_hci_callback);
     (void)ret;
-    DEBUG_INFO(1,"[NTT_AFH] send ret=%d",ret);
+    REL_TRACE(0, "[NTT_AFH] send ret=%d",ret);
 }
 
 /*
@@ -420,7 +420,7 @@ static void ntt_afh_read_map(uint16_t handle)
     cmd[1] = (uint8_t)((handle >> 8) & 0xFF);
     bt_status_t ret = hci_send_command_with_callback(NTT_AFH_READ_OPCODE,cmd,sizeof(cmd),ntt_afh_hci_callback);
     (void)ret;
-    DEBUG_INFO(2,"[NTT_AFH] READ handle=0x%04X ret=%d",handle, ret);
+    REL_TRACE(0, "[NTT_AFH] READ handle=0x%04X ret=%d",handle, ret);
 }
 
 static void ntt_afh_read_all_bt_thread(uint32_t param0, uint32_t param1)
@@ -436,7 +436,7 @@ static void ntt_afh_read_all_bt_thread(uint32_t param0, uint32_t param1)
     (void)ui_role;
     btif_connection_role_t tws_role = bts_tws_if_get_local_tws_role();
     (void)tws_role;
-    DEBUG_INFO(3,"[NTT_AFH] ROLE UI=%d TWS_BB=%d BB_MASTER=%d",ui_role,tws_role,(tws_role == BTIF_BCR_MASTER));
+    REL_TRACE(0, "[NTT_AFH] ROLE UI=%d TWS_BB=%d BB_MASTER=%d",ui_role,tws_role,(tws_role == BTIF_BCR_MASTER));
 #endif
 
     /*
@@ -450,7 +450,7 @@ static void ntt_afh_read_all_bt_thread(uint32_t param0, uint32_t param1)
         if (handle != 0 && handle != 0xFFFF)
         {
             ntt_afh_mobile_handle = handle;
-            DEBUG_INFO(2,"[NTT_AFH] MOBILE device=%d handle=0x%04X",device_id,handle);
+            REL_TRACE(0, "[NTT_AFH] MOBILE device=%d handle=0x%04X",device_id,handle);
             ntt_afh_read_map(handle);
         }
     }
@@ -474,27 +474,27 @@ static void ntt_afh_read_all_bt_thread(uint32_t param0, uint32_t param1)
             {
                 btif_connection_role_t peer_role = btif_me_get_remote_device_role(peer_dev);
                 (void)peer_role;
-                DEBUG_INFO(3,"[NTT_AFH] PEER ACL=0x%04X BB_ROLE=%d MASTER=%d",peer_handle,peer_role,(peer_role == BTIF_BCR_MASTER));
+                REL_TRACE(0, "[NTT_AFH] PEER ACL=0x%04X BB_ROLE=%d MASTER=%d",peer_handle,peer_role,(peer_role == BTIF_BCR_MASTER));
             }
             else
             {
-                DEBUG_INFO(1,"[NTT_AFH] PEER role unavailable handle=0x%04X",peer_handle);
+                REL_TRACE(0, "[NTT_AFH] PEER role unavailable handle=0x%04X",peer_handle);
             }
 
             /*
              * Read Peer AFH Channel Map
              */
-            DEBUG_INFO(1,"[NTT_AFH] PEER read map handle=0x%04X",peer_handle);
+            REL_TRACE(0, "[NTT_AFH] PEER read map handle=0x%04X",peer_handle);
             ntt_afh_read_map(peer_handle);
         }
         else
         {
-            DEBUG_INFO(1,"[NTT_AFH] invalid PEER handle=0x%04X",peer_handle);
+            REL_TRACE(0, "[NTT_AFH] invalid PEER handle=0x%04X",peer_handle);
         }
     }
     else
     {
-        DEBUG_INFO(0,"[NTT_AFH] TWS not connected");
+        REL_TRACE(0, "[NTT_AFH] TWS not connected");
     }
 #endif
 }
@@ -1822,7 +1822,7 @@ static bool app_bt_link_key_notify(const bt_bdaddr_t *bd_addr,btif_device_record
         memcmp(old_record.linkKey, rec_dev->linkKey, sizeof(old_record.linkKey)) != 0;
     const bool new_bond = mobile && (ntt_first_no_mobile_pair_mode ||
         ntt_user_manual_pairing_request || !known || changed);
-    DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 LINK_KEY mobile=%d known=%d changed=%d eligible=%d",
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 LINK_KEY mobile=%d known=%d changed=%d eligible=%d",
         mobile, known, changed, new_bond);
 #endif
     bt_status_t status = bluetooth_nv_mgr_bt_record_add(BT_NV_REC_ADD_LINKKEY_GENERATED,rec_dev);
@@ -1833,7 +1833,7 @@ static bool app_bt_link_key_notify(const bt_bdaddr_t *bd_addr,btif_device_record
         uint32_t lo = 0, hi = 0;
         memcpy(&lo, bd_addr->address, 4);
         memcpy(&hi, bd_addr->address + 4, 2);
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] NEW_BOND");
+        REL_TRACE(0, "[NTT_A2DP_NORM] NEW_BOND");
         app_bt_start_custom_function_in_bt_thread(lo, hi,
             (uint32_t)(uintptr_t)ntt_test4b_arm_bt);
     }
@@ -4011,7 +4011,7 @@ static void ntt_test4b_send(uint8_t op)
     packet[6] = s_ntt_4b_token;
     packet[7] = op;
     ntt_test4b_peer_tx(packet, sizeof(packet));
-    DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 SYNC_TX op=%u ticket=%u", op, s_ntt_4b_token);
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 SYNC_TX op=%u ticket=%u", op, s_ntt_4b_token);
 }
 
 static bool ntt_test4b_matches(const struct BT_DEVICE_T *d)
@@ -4027,7 +4027,7 @@ static void ntt_test4b_finish(const char *reason)
         if (ntt_test4b_matches(d) && !d->a2dp_disc_on_process && d->a2dp_conn_flag)
             d->ibrt_disc_a2dp_profile_only = false;
     }
-    DEBUG_INFO(0, "[NTT_A2DP_NORM] END %s dev=%u hdl=0x%04x disc=%d conn=%d recovery=%d profiles_lost=%d",
+    REL_TRACE(0, "[NTT_A2DP_NORM] END %s dev=%u hdl=0x%04x disc=%d conn=%d recovery=%d profiles_lost=%d",
         reason, s_ntt_4b_dev, s_ntt_4b_handle, s_ntt_4b_saw_disc,
         s_ntt_4b_saw_conn, s_ntt_4b_recovery, s_ntt_4b_profiles_lost);
     s_ntt_4b_phase = NTT_4B_IDLE;
@@ -4045,7 +4045,7 @@ extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event)
         s_ntt_4b_saw_disc = true;
     if (event == BTIF_A2DP_EVENT_AVDTP_CONNECT)
         s_ntt_4b_saw_conn = true;
-    DEBUG_INFO(0, "[NTT_A2DP_NORM] AVDTP_EVENT dev=%u evt=%u phase=%u", dev, event, s_ntt_4b_phase);
+    REL_TRACE(0, "[NTT_A2DP_NORM] AVDTP_EVENT dev=%u evt=%u phase=%u", dev, event, s_ntt_4b_phase);
 }
 
 static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
@@ -4088,7 +4088,7 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
             d->profile_mgr.reconnect_mode == bt_profile_reconnect_null &&
             bts_ibrt_if_is_profile_exchanged(&d->remote) && idle_audio;
         if ((s_ntt_4b_ticks % 4) == 1)
-            DEBUG_INFO(0, "[NTT_A2DP_NORM] WAIT_READY dev=%u acl=%d master=%d tws=%d ibrt=%d hf_av=%d idle=%d switch=%d ready=%d",
+            REL_TRACE(0, "[NTT_A2DP_NORM] WAIT_READY dev=%u acl=%d master=%d tws=%d ibrt=%d hf_av=%d idle=%d switch=%d ready=%d",
                 dev, valid_acl, master, tws, ibrt, profiles, idle_audio, switching, ready);
         if (s_ntt_4b_claim_pending && !ready)
         {
@@ -4116,7 +4116,7 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
             s_ntt_4b_claim_pending = true;
             s_ntt_4b_claim_tick = s_ntt_4b_ticks;
             ntt_test4b_send(NTT_4B_CLAIM_MSG);
-            DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 CLAIM_WAIT dev=%u", dev);
+            REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 CLAIM_WAIT dev=%u", dev);
             return;
         }
         if (!s_ntt_4b_claim_ack)
@@ -4128,12 +4128,12 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
                 ntt_test4b_send(NTT_4B_CLAIM_MSG);
             return;
         }
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 CLAIM_GRANTED ticket=%u", s_ntt_4b_token);
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 CLAIM_GRANTED ticket=%u", s_ntt_4b_token);
         d->ibrt_disc_a2dp_profile_only = true;
         s_ntt_4b_owns_only_flag = true;
         s_ntt_4b_phase = NTT_4B_WAIT_CLOSE;
         s_ntt_4b_ticks = 0;
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] CLOSE_ONLY dev=%u hdl=0x%04x initiator=0 hf=%u avrcp=%u",
+        REL_TRACE(0, "[NTT_A2DP_NORM] CLOSE_ONLY dev=%u hdl=0x%04x initiator=0 hf=%u avrcp=%u",
             dev, handle, d->hf_conn_flag, d->avrcp_conn_flag);
         app_ibrt_if_disconnect_a2dp_profile(dev);
         return;
@@ -4154,7 +4154,7 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
             s_ntt_4b_recovery = !s_ntt_4b_saw_disc || s_ntt_4b_profiles_lost;
             s_ntt_4b_phase = NTT_4B_WAIT_OPEN;
             s_ntt_4b_ticks = 0;
-            DEBUG_INFO(0, "[NTT_A2DP_NORM] %s dev=%u hdl=0x%04x disc=%d hf=%u avrcp=%u",
+            REL_TRACE(0, "[NTT_A2DP_NORM] %s dev=%u hdl=0x%04x disc=%d hf=%u avrcp=%u",
                 s_ntt_4b_recovery ? "RECOVER_A2DP" : "OPEN_AS_SINK", dev, handle,
                 s_ntt_4b_saw_disc, d->hf_conn_flag, d->avrcp_conn_flag);
             app_ibrt_if_connect_a2dp_profile(dev);
@@ -4168,7 +4168,7 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
     if (d->a2dp_conn_flag && !d->a2dp_disc_on_process)
     {
         bool initiator = btif_a2dp_is_profile_initiator(&d->remote);
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] VERIFY dev=%u hdl=0x%04x initiator=%d codec=%u hf=%u avrcp=%u",
+        REL_TRACE(0, "[NTT_A2DP_NORM] VERIFY dev=%u hdl=0x%04x initiator=%d codec=%u hf=%u avrcp=%u",
             dev, handle, initiator, d->codec_type, d->hf_conn_flag, d->avrcp_conn_flag);
         ntt_test4b_finish(initiator && s_ntt_4b_saw_disc && s_ntt_4b_saw_conn &&
             !s_ntt_4b_recovery && !s_ntt_4b_profiles_lost &&
@@ -4201,7 +4201,7 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
         TICKS_TO_MS(now - s_ntt_4b_last_bond_tick) < 90000;
     const bool same_ticket = recent && token == s_ntt_4b_token;
     if (op != 0)
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 SYNC_RX op=%u ticket=%u same=%d phase=%u",
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 SYNC_RX op=%u ticket=%u same=%d phase=%u",
             op, token, same_ticket, s_ntt_4b_phase);
 
     if (op == NTT_4B_CLAIM_MSG)
@@ -4232,14 +4232,14 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
               s_ntt_4b_phase == NTT_4B_WAIT_READY && !s_ntt_4b_claim_pending &&
               token < s_ntt_4b_token))
         {
-            DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_BOND active");
+            REL_TRACE(0, "[NTT_A2DP_NORM] IGNORE_BOND active");
             return;
         }
         ntt_test4b_finish("TICKET_MERGED");
     }
     else if (recent && (op != 0 || TICKS_TO_MS(now - s_ntt_4b_last_bond_tick) < 10000))
     {
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_DUPLICATE_BOND");
+        REL_TRACE(0, "[NTT_A2DP_NORM] IGNORE_DUPLICATE_BOND");
         return;
     }
     s_ntt_4b_origin = op == 0;
@@ -4271,7 +4271,7 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
         s_ntt_4b_timer = osTimerCreate(osTimer(NTT_TEST4B_TIMER), osTimerPeriodic, NULL);
     if (!s_ntt_4b_timer)
     {
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] TIMER_UNAVAILABLE");
+        REL_TRACE(0, "[NTT_A2DP_NORM] TIMER_UNAVAILABLE");
         return;
     }
     s_ntt_4b_phase = NTT_4B_WAIT_READY;
@@ -4280,7 +4280,7 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
         ntt_test4b_finish("TIMER_START_FAIL");
         return;
     }
-    DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
         s_ntt_4b_origin ? "LOCAL" : "PEER", s_ntt_4b_token);
     if (s_ntt_4b_origin) ntt_test4b_send(NTT_4B_ARM_MSG);
 }
@@ -4309,7 +4309,7 @@ static void ntt_pair_txpwr_timeout(void const *argument)
     (void)argument;
     s_ntt_pair_txpwr_boost = false;
     btdrv_regop_set_txpwr_flg(0);
-    DEBUG_INFO(0, "[NTT_PAIR_TXPWR] BOOST_TIMEOUT RESTORE_AUTO_POWER_CONTROL");
+    REL_TRACE(0, "[NTT_PAIR_TXPWR] BOOST_TIMEOUT RESTORE_AUTO_POWER_CONTROL");
 }
 osTimerDef(NTT_PAIR_TXPWR_TIMER, ntt_pair_txpwr_timeout);
 
@@ -4320,7 +4320,7 @@ extern "C" void ntt_pair_txpwr_boost_stop(void)
     {
         s_ntt_pair_txpwr_boost = false;
         btdrv_regop_set_txpwr_flg(0);
-        DEBUG_INFO(0, "[NTT_PAIR_TXPWR] BOOST_CANCEL RESTORE_AUTO_POWER_CONTROL");
+        REL_TRACE(0, "[NTT_PAIR_TXPWR] BOOST_CANCEL RESTORE_AUTO_POWER_CONTROL");
     }
 }
 
@@ -4331,7 +4331,7 @@ extern "C" void ntt_pair_txpwr_boost_start(void)
     /* pair_connect_Test3: isolate Test22 peer power override.
      * Keep controller automatic power control; no new register writes.
      */
-    DEBUG_INFO(0, "[NTT_PAIR_TXPWR] TEST3 BOOST_BYPASS auto_power_control");
+    REL_TRACE(0, "[NTT_PAIR_TXPWR] TEST3 BOOST_BYPASS auto_power_control");
     return;
 #endif
     if (!s_ntt_pair_txpwr_timer)
@@ -4339,7 +4339,7 @@ extern "C" void ntt_pair_txpwr_boost_start(void)
     if (!s_ntt_pair_txpwr_timer ||
         osTimerStart(s_ntt_pair_txpwr_timer, NTT_PAIR_TXPWR_BOOST_MS) != osOK)
     {
-        DEBUG_INFO(0, "[NTT_PAIR_TXPWR] ERROR timer unavailable");
+        REL_TRACE(0, "[NTT_PAIR_TXPWR] ERROR timer unavailable");
         return;
     }
     s_ntt_pair_txpwr_boost = true;
@@ -4351,10 +4351,10 @@ extern "C" void ntt_pair_txpwr_boost_start(void)
         {
             uint16_t peer_handle = btif_me_get_acl_conn_handle(peer);
             btdrv_regop_host_set_txpwr(peer_handle, 3);
-            DEBUG_INFO(1, "[NTT_PAIR_TXPWR] BOOST_APPLY hdl=0x%x idx=3", peer_handle);
+            REL_TRACE(0, "[NTT_PAIR_TXPWR] BOOST_APPLY hdl=0x%x idx=3", peer_handle);
         }
     }
-    DEBUG_INFO(0, "[NTT_PAIR_TXPWR] BOOST_START idx=3 duration=180000ms");
+    REL_TRACE(0, "[NTT_PAIR_TXPWR] BOOST_START idx=3 duration=180000ms");
 }
 
 #if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
@@ -4371,14 +4371,14 @@ static void ntt_handover_diag_link(const char *kind, uint8_t dev, uint16_t handl
 {
     if (handle == 0 || handle == BT_INVALID_CONN_HANDLE)
     {
-        DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u unavailable hdl=0x%04x", kind, dev, handle);
+        REL_TRACE(0, "[NTT_HANDOVER_RF] %s dev=%u unavailable hdl=0x%04x", kind, dev, handle);
         return;
     }
 
     btif_remote_device_t *rdev = btif_me_get_remote_device_by_handle(handle);
     if (rdev == NULL)
     {
-        DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x no_rdev", kind, dev, handle);
+        REL_TRACE(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x no_rdev", kind, dev, handle);
         return;
     }
 
@@ -4386,7 +4386,7 @@ static void ntt_handover_diag_link(const char *kind, uint8_t dev, uint16_t handl
     int8_t tx_idx = 0;
     bool rssi_ok = bt_drv_reg_op_read_rssi_in_dbm(handle, &agc);
     bool tx_ok = app_bt_get_tx_power_idx(handle, &tx_idx);
-    DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x role=%d stored=%d rssi_ok=%d rssi=%d rxgain=%d tx_ok=%d tx_idx=%d",
+    REL_TRACE(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x role=%d stored=%d rssi_ok=%d rssi=%d rxgain=%d tx_ok=%d tx_idx=%d",
                kind, dev, handle, btif_me_get_current_role(rdev),
                btif_me_get_remote_device_role(rdev), rssi_ok, agc.rssi, agc.rxgain, tx_ok, tx_idx);
 
@@ -4398,25 +4398,25 @@ static void ntt_handover_diag_link(const char *kind, uint8_t dev, uint16_t handl
         ntt_afh_peer_handle = handle;
     else
         ntt_afh_mobile_handle = handle;
-    DEBUG_INFO(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x HCI_READ", kind, dev, handle);
+    REL_TRACE(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x HCI_READ", kind, dev, handle);
     ntt_afh_read_map(handle);
 
     uint8_t map[10] = {0};
     if (0 == bt_drv_reg_op_acl_chnmap(handle, map, sizeof(map)))
     {
-        DEBUG_INFO(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x map=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x",
+        REL_TRACE(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x map=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x",
                    kind, dev, handle, map[0], map[1], map[2], map[3], map[4],
                    map[5], map[6], map[7], map[8], map[9]);
     }
     else
     {
-        DEBUG_INFO(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x unavailable", kind, dev, handle);
+        REL_TRACE(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x unavailable", kind, dev, handle);
     }
 }
 
 static void ntt_handover_diag_snapshot(const char *event, uint32_t event_role)
 {
-    DEBUG_INFO(0, "[NTT_HANDOVER] %s seq=%u event_role=%u ui_role=%d boost_sw=%d tws=%d",
+    REL_TRACE(0, "[NTT_HANDOVER] %s seq=%u event_role=%u ui_role=%d boost_sw=%d tws=%d",
                event, s_ntt_handover_seq, event_role, app_ibrt_if_get_ui_role(),
                s_ntt_pair_txpwr_boost, bts_tws_if_is_tws_link_connected());
     for (uint8_t dev = 0; dev < BT_DEVICE_NUM; ++dev)
@@ -4429,7 +4429,7 @@ static void ntt_handover_diag_snapshot(const char *event, uint32_t event_role)
         }
         else
         {
-            DEBUG_INFO(0, "[NTT_HANDOVER_RF] MOBILE_DIRECT dev=%u direct_acl=0", dev);
+            REL_TRACE(0, "[NTT_HANDOVER_RF] MOBILE_DIRECT dev=%u direct_acl=0", dev);
         }
     }
     if (bts_tws_if_is_tws_link_connected())
@@ -4493,9 +4493,9 @@ static void ntt_handover_diag_event_bt(uint32_t phase, uint32_t role)
             if (!s_ntt_handover_1000_timer)
                 s_ntt_handover_1000_timer = osTimerCreate(osTimer(NTT_HANDOVER_1000), osTimerOnce, NULL);
             if (!s_ntt_handover_200_timer || osTimerStart(s_ntt_handover_200_timer, 200) != osOK)
-                DEBUG_INFO(0, "[NTT_HANDOVER] 200ms timer unavailable");
+                REL_TRACE(0, "[NTT_HANDOVER] 200ms timer unavailable");
             if (!s_ntt_handover_1000_timer || osTimerStart(s_ntt_handover_1000_timer, 1000) != osOK)
-                DEBUG_INFO(0, "[NTT_HANDOVER] 1000ms timer unavailable");
+                REL_TRACE(0, "[NTT_HANDOVER] 1000ms timer unavailable");
             break;
         case 5:
             ntt_handover_diag_cancel();
@@ -4509,7 +4509,7 @@ static void ntt_handover_diag_event_bt(uint32_t phase, uint32_t role)
             break;
         case 8:
             // Test4A: elapsed milliseconds, not an IBRT event role.
-            DEBUG_INFO(0, "[NTT_TEST4A_AFH] SAMPLE t=%u ms tws_bb=%d ui_role=%d",
+            REL_TRACE(0, "[NTT_TEST4A_AFH] SAMPLE t=%u ms tws_bb=%d ui_role=%d",
                        role, bts_tws_if_get_local_tws_role(), app_ibrt_if_get_ui_role());
             ntt_handover_diag_snapshot("AFH_PERIODIC", 0xff);
             break;
@@ -4558,7 +4558,7 @@ bool app_bt_checker_print_link_state(const char* tag, btif_remote_device_t *btm_
             if (s_ntt_pair_txpwr_boost && tag && strcmp(tag, "PEER TWS") == 0)
             {
                 btdrv_regop_host_set_txpwr(conhdl, 3);
-                DEBUG_INFO(2, "[NTT_PAIR_TXPWR] BOOST_ACTIVE hdl=0x%x requested_idx=3 reported_idx=%d",
+                REL_TRACE(0, "[NTT_PAIR_TXPWR] BOOST_ACTIVE hdl=0x%x requested_idx=3 reported_idx=%d",
                            conhdl, tx_power_id);
             }
             DEBUG_INFO(3, "%s RSSI=%d,RX gain =%d,TXpwr id=%d,Piconet CLK=0x%x", tag ? tag : "",link_agc_info.rssi,
@@ -5775,12 +5775,13 @@ static void ntt_test4a_acl_event(const char *event, const bt_bdaddr_t *addr,
     }
     int initiator = rdev ? (int)btif_me_get_remote_device_initiator(rdev) : -1;
     int current = rdev ? (int)btif_me_get_current_role(rdev) : -1;
-    DEBUG_INFO(0, "[NTT_TEST4A_ACL] seq=%u %s link=%s hdl=0x%04x event_role=%u current=%d sdk_initiator=%d reason=0x%02x ui_role=%d",
-               ++seq, event, kind, handle, role, current, initiator, reason,
+    ++seq;
+    REL_TRACE(0, "[NTT_TEST4A_ACL] seq=%u %s link=%s hdl=0x%04x event_role=%u current=%d sdk_initiator=%d reason=0x%02x ui_role=%d",
+               seq, event, kind, handle, role, current, initiator, reason,
                app_ibrt_if_get_ui_role());
     if (addr != NULL)
     {
-        DEBUG_INFO(0, "[NTT_TEST4A_ADDR] seq=%u addr=%02x:%02x:%02x:%02x:%02x:%02x",
+        REL_TRACE(0, "[NTT_TEST4A_ADDR] seq=%u addr=%02x:%02x:%02x:%02x:%02x:%02x",
                    seq, addr->address[0], addr->address[1], addr->address[2],
                    addr->address[3], addr->address[4], addr->address[5]);
     }
