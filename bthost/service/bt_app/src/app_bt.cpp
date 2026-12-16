@@ -4157,6 +4157,8 @@ extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event)
     {
         if (!s_ntt_4b_saw_conn) s_ntt_4b_signal_tick = now;
         s_ntt_4b_saw_conn = true;
+        // A new signal connection supersedes any scheduled retry.
+        s_ntt_4b_attempt_failed = false;
         s_ntt_4b_attempt_activity = true;
         REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 SIGNAL_CONNECTED dev=%u", dev);
     }
@@ -4166,6 +4168,8 @@ extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event)
         if (s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
         {
             s_ntt_4b_stream_closed = true;
+            s_ntt_4b_saw_conn = false;
+            s_ntt_4b_stream_open = false;
             if (!s_ntt_4b_closed_seen)
             {
                 s_ntt_4b_closed_seen = true;
@@ -4389,8 +4393,9 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t event_wakeup)
         if ((s_ntt_4b_ticks % 20) == 1)
             REL_TRACE(0, "[NTT_A2DP_NORM] FIX4 CLOSE_CHECK closed=%d sdk=%d evt_disc=%d evt_close=%d elapsed_ms=%u idle=%d switch=%d",
                 closed, sdk_closed, s_ntt_4b_saw_disc, s_ntt_4b_stream_closed, elapsed_ms, idle_audio, switching);
-        if (closed && !switching && ibrt && idle_audio)
+        if (closed && !s_ntt_4b_saw_conn && !switching && ibrt && idle_audio)
         {
+            // A remote signaling connection takes precedence over our request.
             // The disconnect predicate is authoritative; no 10s event timeout.
             // Keep HFP/AVRCP loss separate from the direction test.
             s_ntt_4b_recovery = !(s_ntt_4b_saw_disc || s_ntt_4b_stream_closed);
