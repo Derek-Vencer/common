@@ -1640,16 +1640,25 @@ int a2dp_audio_store_packet(uint8_t device_id, btif_media_header_t * header, uns
 #if defined(IBRT)
         if (A2DP_DECODER_NON_CONSECTIVE_SEQ == nRet)
         {
+#if !defined(BQB_PTS_TEST)
+            AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_NON_CONSECTIVE_SEQ), __func__, (unsigned)__LINE__);
+#endif
             app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_NON_CONSECTIVE_SEQ);
         }
 
         if (is_cp_need_reset()){
             AUDIOPLAYERS_TRACE(0,"[CP] find cp error need restart");
+#if !defined(BQB_PTS_TEST)
+            AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_DECODE_ERROR), __func__, (unsigned)__LINE__);
+#endif
             app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_DECODE_ERROR);
         }
 #if defined(BT_DONT_PLAY_MUTE_WHEN_A2DP_STUCK_PATCH)
         if (nRet == A2DP_DECODER_SYNC_ERROR){
             AUDIOPLAYERS_TRACE(0,"adjust mtu over buff need restart");
+#if !defined(BQB_PTS_TEST)
+            AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_SYNC_FAIL), __func__, (unsigned)__LINE__);
+#endif
             app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_SYNC_FAIL);
         }
 #endif
@@ -2142,9 +2151,15 @@ exit:
 #if defined(BT_DONT_PLAY_MUTE_WHEN_A2DP_STUCK_PATCH)
             //app_ibrt_if_force_audio_retrigger();
 #if defined(__AUDIO_RETRIGGER_REPORT__)
+#if !defined(BQB_PTS_TEST)
+            AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)((nRet == A2DP_DECODER_CACHE_UNDERFLOW_ERROR) ? RETRIGGER_BY_LOW_BUFFER : RETRIGGER_BY_SYS_BUSY), __func__, (unsigned)__LINE__);
+#endif
             app_ibrt_if_report_audio_retrigger((nRet == A2DP_DECODER_CACHE_UNDERFLOW_ERROR) ? RETRIGGER_BY_LOW_BUFFER : RETRIGGER_BY_SYS_BUSY);
 #endif
 #else
+#if !defined(BQB_PTS_TEST)
+            AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)((nRet == A2DP_DECODER_CACHE_UNDERFLOW_ERROR) ? RETRIGGER_BY_LOW_BUFFER : RETRIGGER_BY_SYS_BUSY), __func__, (unsigned)__LINE__);
+#endif
             app_ibrt_if_force_audio_retrigger((nRet == A2DP_DECODER_CACHE_UNDERFLOW_ERROR) ? RETRIGGER_BY_LOW_BUFFER : RETRIGGER_BY_SYS_BUSY);
 #endif
         }
@@ -2853,6 +2868,9 @@ void app_ibrt_custom_play_speed_tuning_req_handler(uint16_t rsp_seq, uint8_t *pt
 void app_ibrt_custom_play_speed_tuning_rsp_timeout_handler(uint16_t rsp_seq, uint8_t *p_buff, uint16_t length)
 {
     AUDIOPLAYERS_TRACE(0, "timeout on waiting for play speed ruing response, retrigger.");
+#if !defined(BQB_PTS_TEST)
+    AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_L_R_SYNC_DETECT), __func__, (unsigned)__LINE__);
+#endif
     app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_L_R_SYNC_DETECT);
 }
 
@@ -2884,6 +2902,9 @@ void app_ibrt_sync_target_buf_cnt_req_handler(uint16_t rsp_seq, uint8_t *ptrPara
 void app_ibrt_sync_target_buf_cnt_rsp_timeout_handler(uint16_t rsp_seq, uint8_t *p_buff, uint16_t length)
 {
     AUDIOPLAYERS_TRACE(0, "timeout on waiting for sync target buf cnt response.");
+#if !defined(BQB_PTS_TEST)
+    AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=DECODER reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_SYNC_TARGET_CNT_ERROR), __func__, (unsigned)__LINE__);
+#endif
     app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_SYNC_TARGET_CNT_ERROR);
 }
 
