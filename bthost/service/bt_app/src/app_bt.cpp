@@ -93,6 +93,9 @@
 #include "bts_tws_conn.h"
 #if defined(IBRT_UI)
 #include "app_audio_control.h"
+#if defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+#include "bts_ibrt_tws_switch.h"
+#endif
 #endif
 #endif
 
@@ -1804,9 +1807,33 @@ static bool app_bt_find_record_device(const bt_bdaddr_t *bd_addr, btif_device_re
     return (status == BT_STS_SUCCESS);
 }
 
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi);
+#endif
+
 static bool app_bt_link_key_notify(const bt_bdaddr_t *bd_addr,btif_device_record_t *rec_dev)
 {
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+    btif_device_record_t old_record;
+    const bool mobile = bd_addr != NULL &&
+        !ntt_bt_addr_is_tws_peer((const struct bdaddr_t *)bd_addr);
+    const bool new_bond = mobile && (ntt_first_no_mobile_pair_mode ||
+        ntt_user_manual_pairing_request ||
+        ddbif_find_record(bd_addr, &old_record) != BT_STS_SUCCESS);
+#endif
     bt_status_t status = bluetooth_nv_mgr_bt_record_add(BT_NV_REC_ADD_LINKKEY_GENERATED,rec_dev);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+    if (status == BT_STS_SUCCESS && new_bond)
+    {
+        // Copy the address into the BT thread message, never retain a callback pointer.
+        uint32_t lo = 0, hi = 0;
+        memcpy(&lo, bd_addr->address, 4);
+        memcpy(&hi, bd_addr->address + 4, 2);
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] NEW_BOND");
+        app_bt_start_custom_function_in_bt_thread(lo, hi,
+            (uint32_t)(uintptr_t)ntt_test4b_arm_bt);
+    }
+#endif
 
     /*
      * 第一支手機已成功產生 Link Key，
@@ -3936,6 +3963,221 @@ void app_bt_hfp_state_checker(void)
 
 #if defined(__CONNECTIVITY_LOG_REPORT__)
 extern "C" int32_t bt_syn_get_clkoffset(uint16_t conhdl);
+#endif
+
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+/* Test4B: one bounded A2DP-only experiment per new mobile bond.
+ * No ACL disconnect, no role switch, no RF writes. All state and API calls
+ * below run on the BT thread; the timer only posts a tick.
+ */
+enum ntt_test4b_phase_t { NTT_4B_IDLE, NTT_4B_WAIT_READY, NTT_4B_WAIT_CLOSE, NTT_4B_WAIT_OPEN };
+static ntt_test4b_phase_t s_ntt_4b_phase = NTT_4B_IDLE;
+static bt_bdaddr_t s_ntt_4b_addr = {0};
+static osTimerId s_ntt_4b_timer = NULL;
+static volatile uint32_t s_ntt_4b_generation = 0;
+static uint32_t s_ntt_4b_ticks = 0;
+static uint8_t s_ntt_4b_stable = 0;
+static uint8_t s_ntt_4b_dev = 0xff;
+static uint16_t s_ntt_4b_handle = BT_INVALID_CONN_HANDLE;
+static bool s_ntt_4b_saw_disc = false;
+static bool s_ntt_4b_saw_conn = false;
+static bool s_ntt_4b_recovery = false;
+static bool s_ntt_4b_profiles_lost = false;
+static bool s_ntt_4b_owns_only_flag = false;
+static bool s_ntt_4b_last_bond_valid = false;
+static uint32_t s_ntt_4b_last_bond_tick = 0;
+
+static bool ntt_test4b_matches(const struct BT_DEVICE_T *d)
+{
+    return d != NULL && memcmp(d->remote.address, s_ntt_4b_addr.address, 6) == 0;
+}
+static void ntt_test4b_finish(const char *reason)
+{
+    if (s_ntt_4b_owns_only_flag && s_ntt_4b_dev < BT_DEVICE_NUM)
+    {
+        struct BT_DEVICE_T *d = app_bt_get_device(s_ntt_4b_dev);
+        // Do not remove the AVRCP guard while an asynchronous close is pending.
+        if (ntt_test4b_matches(d) && !d->a2dp_disc_on_process && d->a2dp_conn_flag)
+            d->ibrt_disc_a2dp_profile_only = false;
+    }
+    DEBUG_INFO(0, "[NTT_A2DP_NORM] END %s dev=%u hdl=0x%04x disc=%d conn=%d recovery=%d profiles_lost=%d",
+        reason, s_ntt_4b_dev, s_ntt_4b_handle, s_ntt_4b_saw_disc,
+        s_ntt_4b_saw_conn, s_ntt_4b_recovery, s_ntt_4b_profiles_lost);
+    s_ntt_4b_phase = NTT_4B_IDLE;
+    s_ntt_4b_owns_only_flag = false;
+    if (s_ntt_4b_timer) osTimerStop(s_ntt_4b_timer);
+}
+
+extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event)
+{
+    if (s_ntt_4b_phase != NTT_4B_WAIT_CLOSE && s_ntt_4b_phase != NTT_4B_WAIT_OPEN)
+        return;
+    if (dev != s_ntt_4b_dev || dev >= BT_DEVICE_NUM ||
+        !ntt_test4b_matches(app_bt_get_device(dev))) return;
+    if (event == BTIF_A2DP_EVENT_AVDTP_DISCONNECT && s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
+        s_ntt_4b_saw_disc = true;
+    if (event == BTIF_A2DP_EVENT_AVDTP_CONNECT)
+        s_ntt_4b_saw_conn = true;
+    DEBUG_INFO(0, "[NTT_A2DP_NORM] AVDTP_EVENT dev=%u evt=%u phase=%u", dev, event, s_ntt_4b_phase);
+}
+
+static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
+{
+    (void)unused;
+    if (generation != s_ntt_4b_generation || s_ntt_4b_phase == NTT_4B_IDLE) return;
+    ++s_ntt_4b_ticks;
+    struct BT_DEVICE_T *d = NULL;
+    uint8_t dev = 0xff;
+    for (uint8_t i = 0; i < BT_DEVICE_NUM; ++i)
+    {
+        struct BT_DEVICE_T *candidate = app_bt_get_device(i);
+        if (ntt_test4b_matches(candidate) && bts_bt_if_is_dev_link_connected(&candidate->remote))
+        {
+            d = candidate;
+            dev = i;
+            break;
+        }
+    }
+    uint16_t handle = d ? bts_bt_if_get_dev_acl_handle(&d->remote) : BT_INVALID_CONN_HANDLE;
+    bool valid_acl = d && handle != 0 && handle != BT_INVALID_CONN_HANDLE;
+    bool switching = bts_ibrt_conn_any_role_switch_running();
+    bool master = app_ibrt_if_get_ui_role() == TWS_UI_MASTER;
+    bool tws = bts_tws_if_is_tws_link_connected();
+    bool idle_audio = app_bt_audio_count_streaming_a2dp() == 0 &&
+        app_bt_audio_count_connected_sco() == 0 && app_bt_get_call_state() == CALL_STATE_IDLE;
+    bool ibrt = valid_acl && bts_ibrt_if_is_ibrt_link_connected(&d->remote);
+    bool profiles = d && d->hf_conn_flag && d->avrcp_conn_flag;
+    if (s_ntt_4b_phase == NTT_4B_WAIT_READY)
+    {
+        if (s_ntt_4b_ticks >= 120)
+        {
+            ntt_test4b_finish("READY_TIMEOUT");
+            return;
+        }
+        bool ready = valid_acl && master && tws && ibrt && profiles && !switching &&
+            d->a2dp_conn_flag && !d->a2dp_disc_on_process && !d->ibrt_disc_a2dp_profile_only &&
+            d->profile_mgr.reconnect_mode == bt_profile_reconnect_null &&
+            bts_ibrt_if_is_profile_exchanged(&d->remote) && idle_audio;
+        if ((s_ntt_4b_ticks % 4) == 1)
+            DEBUG_INFO(0, "[NTT_A2DP_NORM] WAIT_READY dev=%u acl=%d master=%d tws=%d ibrt=%d hf_av=%d idle=%d switch=%d ready=%d",
+                dev, valid_acl, master, tws, ibrt, profiles, idle_audio, switching, ready);
+        if (!ready) { s_ntt_4b_stable = 0; return; }
+        if (++s_ntt_4b_stable < 4) return;
+        s_ntt_4b_dev = dev;
+        s_ntt_4b_handle = handle;
+        if (btif_a2dp_is_profile_initiator(&d->remote))
+        {
+            ntt_test4b_finish("ALREADY_INITIATOR");
+            return;
+        }
+        if (d->codec_type != BT_A2DP_CODEC_TYPE_MPEG2_4_AAC)
+        {
+            ntt_test4b_finish("SKIP_NOT_AAC");
+            return;
+        }
+        d->ibrt_disc_a2dp_profile_only = true;
+        s_ntt_4b_owns_only_flag = true;
+        s_ntt_4b_phase = NTT_4B_WAIT_CLOSE;
+        s_ntt_4b_ticks = 0;
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] CLOSE_ONLY dev=%u hdl=0x%04x initiator=0 hf=%u avrcp=%u",
+            dev, handle, d->hf_conn_flag, d->avrcp_conn_flag);
+        app_ibrt_if_disconnect_a2dp_profile(dev);
+        return;
+    }
+    // Never operate on another ACL, a snoop link, or a new owner after handover.
+    if (!valid_acl || dev != s_ntt_4b_dev || handle != s_ntt_4b_handle || !master || !tws)
+    {
+        ntt_test4b_finish("ACL_OR_OWNER_CHANGED");
+        return;
+    }
+    if (!profiles) s_ntt_4b_profiles_lost = true;
+    if (s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
+    {
+        bool closed = !d->a2dp_conn_flag && !d->a2dp_disc_on_process;
+        bool timed_out = s_ntt_4b_ticks >= 20;
+        if (closed && (s_ntt_4b_saw_disc || timed_out) && !switching && ibrt && idle_audio)
+        {
+            s_ntt_4b_recovery = !s_ntt_4b_saw_disc || s_ntt_4b_profiles_lost;
+            s_ntt_4b_phase = NTT_4B_WAIT_OPEN;
+            s_ntt_4b_ticks = 0;
+            DEBUG_INFO(0, "[NTT_A2DP_NORM] %s dev=%u hdl=0x%04x disc=%d hf=%u avrcp=%u",
+                s_ntt_4b_recovery ? "RECOVER_A2DP" : "OPEN_AS_SINK", dev, handle,
+                s_ntt_4b_saw_disc, d->hf_conn_flag, d->avrcp_conn_flag);
+            app_ibrt_if_connect_a2dp_profile(dev);
+            return;
+        }
+        if (timed_out && !closed) { ntt_test4b_finish("CLOSE_TIMEOUT"); return; }
+        // Allow a short recovery window if a call/role transition blocks reopen.
+        if (s_ntt_4b_ticks >= 40) ntt_test4b_finish("REOPEN_NOT_SAFE");
+        return;
+    }
+    if (d->a2dp_conn_flag && !d->a2dp_disc_on_process)
+    {
+        bool initiator = btif_a2dp_is_profile_initiator(&d->remote);
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] VERIFY dev=%u hdl=0x%04x initiator=%d codec=%u hf=%u avrcp=%u",
+            dev, handle, initiator, d->codec_type, d->hf_conn_flag, d->avrcp_conn_flag);
+        ntt_test4b_finish(initiator && s_ntt_4b_saw_disc && s_ntt_4b_saw_conn &&
+            !s_ntt_4b_recovery && !s_ntt_4b_profiles_lost &&
+            d->codec_type == BT_A2DP_CODEC_TYPE_MPEG2_4_AAC ? "PASS_LOCAL" : "REOPENED_NOT_VERIFIED");
+        return;
+    }
+    if (s_ntt_4b_ticks >= 30) ntt_test4b_finish("OPEN_TIMEOUT");
+}
+
+static void ntt_test4b_timer_cb(void const *arg)
+{
+    (void)arg;
+    app_bt_start_custom_function_in_bt_thread(s_ntt_4b_generation, 0,
+        (uint32_t)(uintptr_t)ntt_test4b_tick_bt);
+}
+osTimerDef(NTT_TEST4B_TIMER, ntt_test4b_timer_cb);
+
+static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
+{
+    if (s_ntt_4b_phase != NTT_4B_IDLE)
+    {
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_BOND active");
+        return;
+    }
+    bt_bdaddr_t addr = {0};
+    memcpy(addr.address, &lo, 4);
+    memcpy(addr.address + 4, &hi, 2);
+    uint32_t now = hal_sys_timer_get();
+    if (s_ntt_4b_last_bond_valid &&
+        memcmp(addr.address, s_ntt_4b_addr.address, 6) == 0 &&
+        TICKS_TO_MS(now - s_ntt_4b_last_bond_tick) < 10000)
+    {
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_DUPLICATE_BOND");
+        return;
+    }
+    s_ntt_4b_last_bond_valid = true;
+    s_ntt_4b_last_bond_tick = now;
+    s_ntt_4b_addr = addr;
+    ++s_ntt_4b_generation;
+    s_ntt_4b_ticks = 0;
+    s_ntt_4b_stable = 0;
+    s_ntt_4b_dev = 0xff;
+    s_ntt_4b_handle = BT_INVALID_CONN_HANDLE;
+    s_ntt_4b_saw_disc = false;
+    s_ntt_4b_saw_conn = false;
+    s_ntt_4b_recovery = false;
+    s_ntt_4b_profiles_lost = false;
+    s_ntt_4b_owns_only_flag = false;
+    if (!s_ntt_4b_timer)
+        s_ntt_4b_timer = osTimerCreate(osTimer(NTT_TEST4B_TIMER), osTimerPeriodic, NULL);
+    if (!s_ntt_4b_timer)
+    {
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] TIMER_UNAVAILABLE");
+        return;
+    }
+    s_ntt_4b_phase = NTT_4B_WAIT_READY;
+    if (osTimerStart(s_ntt_4b_timer, 500) != osOK)
+    {
+        ntt_test4b_finish("TIMER_START_FAIL");
+        return;
+    }
+    DEBUG_INFO(0, "[NTT_A2DP_NORM] ARM wait_ready_ms=60000 stable_ms=2000");
+}
 #endif
 
 /* BES1306P controller override flag (not exported by bt_drv_reg_op.h). */
