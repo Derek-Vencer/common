@@ -87,6 +87,7 @@ typedef enum
     APP_TWS_CMD_SYNC_EQ6_MODE    = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1C,
     APP_TWS_CMD_NTT_DELETE_MOBILE_RECORD = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1D,
     APP_TWS_CMD_NTT_A2DP_SLAVE_READY = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1E,
+    APP_TWS_CMD_NTT_A2DP_NORM = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1F,
 #endif
 #endif
 //-------------------------------------------------------------------------------------------------------
