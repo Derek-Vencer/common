@@ -1099,6 +1099,10 @@ void besui_hfp_state_event(const bt_bdaddr_t* addr, ibrt_conn_hfp_state_change *
 extern "C" void ntt_handover_diag_event(uint32_t phase, uint32_t role);
 #endif
 
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+extern "C" void ntt_test4b_handover_event(const bt_bdaddr_t *addr, bool complete);
+#endif
+
 /* v0.9.50_pair_connect_Test1: read-only direct mobile ACL role diagnostics.
  * Never substitute an IBRT/snoop handle or request a role switch here.
  */
@@ -1725,6 +1729,9 @@ void app_ibrt_customif_tws_on_acl_state_changed(ibrt_conn_tws_conn_state_event *
         case IBRT_CONN_ACL_DISCONNECTED:
         {
             EARBUDS_TRACE(0,"[NTT_USER_SYNC] app_ibrt_customif_tws_on_acl_state_changed IBRT_CONN_ACL_DISCONNECTED");
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(NULL, false);
+#endif
             ntt_hfp_battery_role_set_armed(false);
             ntt_app_battery_peer_link_lost();
             bool mobile_connected = app_bt_ibrt_has_mobile_link_connected();
@@ -1926,6 +1933,9 @@ void app_ibrt_customif_on_mobile_acl_state_changed(const bt_bdaddr_t *addr, ibrt
     {
         case IBRT_CONN_ACL_DISCONNECTED:
             EARBUDS_TRACE(0, "[NTT_USER_SYNC] app_ibrt_customif_on_mobile_acl_state_changed IBRT_CONN_ACL_DISCONNECTED ");
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(addr, false);
+#endif
 #if defined(SNDP_VAD_ENABLE)
             if (!app_ibrt_middleware_is_ui_slave())
                 app_sensor_hub_sndp_mcu_request_vad_stop();
@@ -2087,19 +2097,31 @@ void app_ibrt_customif_on_tws_role_switch_status_ind(const bt_bdaddr_t *addr,ibr
         case IBRT_CONN_ROLE_SWAP_INITIATED: //this msg will be notified if initiate role switch
 #if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
             ntt_handover_diag_event(0, (uint32_t)role);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(addr, false);
+#endif
 #endif
             break;
 #if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
         case IBRT_CONN_ROLE_SWAP_PASSIVE:
             ntt_handover_diag_event(1, (uint32_t)role);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(addr, false);
+#endif
             break;
         case IBRT_CONN_ROLE_SWAP_FAILED:
             ntt_handover_diag_event(5, (uint32_t)role);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(addr, false);
+#endif
             break;
 #endif
         case IBRT_CONN_ROLE_SWAP_COMPLETE: //role switch complete,both sides will receice this msg
 #if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
             ntt_handover_diag_event(2, (uint32_t)role);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(addr, role == IBRT_MASTER);
+#endif
 #endif
             if (app_bt_audio_count_streaming_a2dp()) {
                 if (role == IBRT_MASTER) {
@@ -2136,6 +2158,9 @@ void app_ibrt_customif_on_ibrt_state_changed(const bt_bdaddr_t *addr, ibrt_conne
     switch(state->state.ibrt_state)
     {
         case IBRT_CONN_IBRT_DISCONNECTED:
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_handover_event(addr, false);
+#endif
             bts_ibrt_clear_profile_connect_protect(state->device_id, APP_IBRT_HFP_PROFILE_ID);
             bts_ibrt_clear_profile_connect_protect(state->device_id, APP_IBRT_A2DP_PROFILE_ID);
             bts_ibrt_clear_profile_connect_protect(state->device_id, APP_IBRT_AVRCP_PROFILE_ID);
