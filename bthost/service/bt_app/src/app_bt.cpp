@@ -4123,8 +4123,10 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
     const bool ibrt_sm = valid_acl && bts_ibrt_conn_is_ibrt_connected(&d->remote);
     const uint16_t ibrt_handle = valid_acl ?
         bts_ibrt_if_get_dev_ibrt_handle(&d->remote) : BT_INVALID_CONN_HANDLE;
+    // The completion callback can precede clearing the SDK switching flag.
+    // WAIT_READY / WAIT_CLOSE still require !switching; swap-start clears the latch.
     if (s_ntt_4b_handover_valid &&
-        (!tws || switching ||
+        (!tws ||
          !bts_bt_if_is_dev_link_connected(&s_ntt_4b_handover_addr) ||
          bts_bt_if_get_dev_acl_handle(&s_ntt_4b_handover_addr) != s_ntt_4b_handover_handle ||
          TICKS_TO_MS(hal_sys_timer_get() - s_ntt_4b_handover_tick) >= 90000))
