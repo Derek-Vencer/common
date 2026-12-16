@@ -1079,6 +1079,10 @@ void besui_hfp_state_event(const bt_bdaddr_t* addr, ibrt_conn_hfp_state_change *
 }
 #endif
 
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+extern "C" void ntt_handover_diag_event(uint32_t phase, uint32_t role);
+#endif
+
 /* v0.9.50_pair_connect_Test1: read-only direct mobile ACL role diagnostics.
  * Never substitute an IBRT/snoop handle or request a role switch here.
  */
@@ -1196,6 +1200,9 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
             break;
         case IBRT_CONN_A2DP_STREAMING:
             ntt_mobile_acl_role_diag("A2DP_START", addr, state->device_id, 0);
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            ntt_handover_diag_event(7, 0xff);
+#endif
             EARBUDS_TRACE(0,"[NTT_AFH] A2DP STREAMING, IBRT=%d, ASSESS=ON",bts_ibrt_if_is_ibrt_link_connected(addr));
 
             bt_drv_reg_op_afh_assess_en(true);
@@ -2056,8 +2063,22 @@ void app_ibrt_customif_on_tws_role_switch_status_ind(const bt_bdaddr_t *addr,ibr
     switch (state)
     {
         case IBRT_CONN_ROLE_SWAP_INITIATED: //this msg will be notified if initiate role switch
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            ntt_handover_diag_event(0, (uint32_t)role);
+#endif
             break;
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+        case IBRT_CONN_ROLE_SWAP_PASSIVE:
+            ntt_handover_diag_event(1, (uint32_t)role);
+            break;
+        case IBRT_CONN_ROLE_SWAP_FAILED:
+            ntt_handover_diag_event(5, (uint32_t)role);
+            break;
+#endif
         case IBRT_CONN_ROLE_SWAP_COMPLETE: //role switch complete,both sides will receice this msg
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            ntt_handover_diag_event(2, (uint32_t)role);
+#endif
             if (app_bt_audio_count_streaming_a2dp()) {
                 if (role == IBRT_MASTER) {
                     bt_drv_reg_op_afh_assess_en(true);
@@ -2106,6 +2127,9 @@ void app_ibrt_customif_on_ibrt_state_changed(const bt_bdaddr_t *addr, ibrt_conne
         case IBRT_CONN_IBRT_CONNECTED:
         {
             ntt_mobile_acl_role_diag("IBRT_CONNECTED", addr, state->device_id, reason_code);
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            ntt_handover_diag_event(6, (uint32_t)role);
+#endif
             if (app_battery_is_measurement_valid())
             {
                 uint8_t percent = app_battery_get_precise_percent();
