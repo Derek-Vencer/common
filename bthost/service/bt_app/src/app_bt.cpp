@@ -1817,9 +1817,13 @@ static bool app_bt_link_key_notify(const bt_bdaddr_t *bd_addr,btif_device_record
     btif_device_record_t old_record;
     const bool mobile = bd_addr != NULL &&
         !ntt_bt_addr_is_tws_peer((const struct bdaddr_t *)bd_addr);
+    const bool known = mobile && ddbif_find_record(bd_addr, &old_record) == BT_STS_SUCCESS;
+    const bool changed = known && rec_dev != NULL &&
+        memcmp(old_record.linkKey, rec_dev->linkKey, sizeof(old_record.linkKey)) != 0;
     const bool new_bond = mobile && (ntt_first_no_mobile_pair_mode ||
-        ntt_user_manual_pairing_request ||
-        ddbif_find_record(bd_addr, &old_record) != BT_STS_SUCCESS);
+        ntt_user_manual_pairing_request || !known || changed);
+    DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 LINK_KEY mobile=%d known=%d changed=%d eligible=%d",
+        mobile, known, changed, new_bond);
 #endif
     bt_status_t status = bluetooth_nv_mgr_bt_record_add(BT_NV_REC_ADD_LINKKEY_GENERATED,rec_dev);
 #if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
@@ -3987,6 +3991,29 @@ static bool s_ntt_4b_owns_only_flag = false;
 static bool s_ntt_4b_last_bond_valid = false;
 static uint32_t s_ntt_4b_last_bond_tick = 0;
 
+// Fix1: a new-bond ticket survives IBRT ownership transfer in RAM.
+// Peer must reserve the ticket and ACK before either ear closes A2DP.
+enum { NTT_4B_ARM_MSG = 1, NTT_4B_CLAIM_MSG = 2, NTT_4B_ACK_MSG = 3 };
+static uint8_t s_ntt_4b_token = 0;
+static uint8_t s_ntt_4b_token_counter = 0;
+static bool s_ntt_4b_origin = false;
+static bool s_ntt_4b_claim_pending = false;
+static bool s_ntt_4b_claim_ack = false;
+static bool s_ntt_4b_peer_reserved = false;
+static uint32_t s_ntt_4b_claim_tick = 0;
+extern "C" void ntt_test4b_peer_tx(const uint8_t *data, uint16_t length);
+
+static void ntt_test4b_send(uint8_t op)
+{
+    if (!bts_tws_if_is_tws_link_connected()) return;
+    uint8_t packet[8];
+    memcpy(packet, s_ntt_4b_addr.address, 6);
+    packet[6] = s_ntt_4b_token;
+    packet[7] = op;
+    ntt_test4b_peer_tx(packet, sizeof(packet));
+    DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 SYNC_TX op=%u ticket=%u", op, s_ntt_4b_token);
+}
+
 static bool ntt_test4b_matches(const struct BT_DEVICE_T *d)
 {
     return d != NULL && memcmp(d->remote.address, s_ntt_4b_addr.address, 6) == 0;
@@ -4054,6 +4081,8 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
             ntt_test4b_finish("READY_TIMEOUT");
             return;
         }
+        if (s_ntt_4b_origin && !s_ntt_4b_claim_pending && (s_ntt_4b_ticks % 4) == 1)
+            ntt_test4b_send(NTT_4B_ARM_MSG);
         bool ready = valid_acl && master && tws && ibrt && profiles && !switching &&
             d->a2dp_conn_flag && !d->a2dp_disc_on_process && !d->ibrt_disc_a2dp_profile_only &&
             d->profile_mgr.reconnect_mode == bt_profile_reconnect_null &&
@@ -4061,8 +4090,15 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
         if ((s_ntt_4b_ticks % 4) == 1)
             DEBUG_INFO(0, "[NTT_A2DP_NORM] WAIT_READY dev=%u acl=%d master=%d tws=%d ibrt=%d hf_av=%d idle=%d switch=%d ready=%d",
                 dev, valid_acl, master, tws, ibrt, profiles, idle_audio, switching, ready);
+        if (s_ntt_4b_claim_pending && !ready)
+        {
+            // After a claim has been sent, do not allow a second owner to close.
+            ntt_test4b_finish("CLAIM_OWNER_NOT_READY");
+            return;
+        }
         if (!ready) { s_ntt_4b_stable = 0; return; }
-        if (++s_ntt_4b_stable < 4) return;
+        if (s_ntt_4b_stable < 4) ++s_ntt_4b_stable;
+        if (s_ntt_4b_stable < 4) return;
         s_ntt_4b_dev = dev;
         s_ntt_4b_handle = handle;
         if (btif_a2dp_is_profile_initiator(&d->remote))
@@ -4075,6 +4111,24 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
             ntt_test4b_finish("SKIP_NOT_AAC");
             return;
         }
+        if (!s_ntt_4b_claim_pending)
+        {
+            s_ntt_4b_claim_pending = true;
+            s_ntt_4b_claim_tick = s_ntt_4b_ticks;
+            ntt_test4b_send(NTT_4B_CLAIM_MSG);
+            DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 CLAIM_WAIT dev=%u", dev);
+            return;
+        }
+        if (!s_ntt_4b_claim_ack)
+        {
+            const uint32_t elapsed = s_ntt_4b_ticks - s_ntt_4b_claim_tick;
+            if (elapsed >= 10)
+                ntt_test4b_finish("PEER_ACK_TIMEOUT");
+            else if ((elapsed % 2) == 0)
+                ntt_test4b_send(NTT_4B_CLAIM_MSG);
+            return;
+        }
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 CLAIM_GRANTED ticket=%u", s_ntt_4b_token);
         d->ibrt_disc_a2dp_profile_only = true;
         s_ntt_4b_owns_only_flag = true;
         s_ntt_4b_phase = NTT_4B_WAIT_CLOSE;
@@ -4134,22 +4188,72 @@ osTimerDef(NTT_TEST4B_TIMER, ntt_test4b_timer_cb);
 
 static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
 {
-    if (s_ntt_4b_phase != NTT_4B_IDLE)
-    {
-        DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_BOND active");
-        return;
-    }
+    // hi low16 = address tail, bits16..23 = peer token, bits24..31 = operation.
+    const uint8_t op = (uint8_t)(hi >> 24);
+    const uint8_t token = (uint8_t)(hi >> 16);
     bt_bdaddr_t addr = {0};
     memcpy(addr.address, &lo, 4);
     memcpy(addr.address + 4, &hi, 2);
-    uint32_t now = hal_sys_timer_get();
-    if (s_ntt_4b_last_bond_valid &&
-        memcmp(addr.address, s_ntt_4b_addr.address, 6) == 0 &&
-        TICKS_TO_MS(now - s_ntt_4b_last_bond_tick) < 10000)
+    const uint32_t now = hal_sys_timer_get();
+    const bool same_addr = s_ntt_4b_last_bond_valid &&
+        memcmp(addr.address, s_ntt_4b_addr.address, 6) == 0;
+    const bool recent = same_addr &&
+        TICKS_TO_MS(now - s_ntt_4b_last_bond_tick) < 90000;
+    const bool same_ticket = recent && token == s_ntt_4b_token;
+    if (op != 0)
+        DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 SYNC_RX op=%u ticket=%u same=%d phase=%u",
+            op, token, same_ticket, s_ntt_4b_phase);
+
+    if (op == NTT_4B_CLAIM_MSG)
+    {
+        if (!same_ticket) return;
+        if (s_ntt_4b_phase == NTT_4B_WAIT_READY && !s_ntt_4b_claim_pending)
+        {
+            s_ntt_4b_peer_reserved = true;
+            ntt_test4b_finish("PEER_RESERVED");
+        }
+        if (s_ntt_4b_peer_reserved && s_ntt_4b_phase == NTT_4B_IDLE)
+            ntt_test4b_send(NTT_4B_ACK_MSG);
+        return;
+    }
+    if (op == NTT_4B_ACK_MSG)
+    {
+        if (same_ticket && s_ntt_4b_phase == NTT_4B_WAIT_READY && s_ntt_4b_claim_pending)
+            s_ntt_4b_claim_ack = true;
+        return;
+    }
+    if (op != 0 && op != NTT_4B_ARM_MSG) return;
+    if (op == NTT_4B_ARM_MSG && same_ticket) return;
+    // Simultaneous local bond notifications: converge on the lower token
+    // before either ear claims. Never replace a consumed/claimed ticket.
+    if (s_ntt_4b_phase != NTT_4B_IDLE)
+    {
+        if (!(op == NTT_4B_ARM_MSG && recent &&
+              s_ntt_4b_phase == NTT_4B_WAIT_READY && !s_ntt_4b_claim_pending &&
+              token < s_ntt_4b_token))
+        {
+            DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_BOND active");
+            return;
+        }
+        ntt_test4b_finish("TICKET_MERGED");
+    }
+    else if (recent && (op != 0 || TICKS_TO_MS(now - s_ntt_4b_last_bond_tick) < 10000))
     {
         DEBUG_INFO(0, "[NTT_A2DP_NORM] IGNORE_DUPLICATE_BOND");
         return;
     }
+    s_ntt_4b_origin = op == 0;
+    if (s_ntt_4b_origin)
+    {
+        ++s_ntt_4b_token_counter;
+        s_ntt_4b_token = (uint8_t)(now ^ (now >> 8) ^ s_ntt_4b_token_counter);
+        if (!s_ntt_4b_token) s_ntt_4b_token = 1;
+    }
+    else s_ntt_4b_token = token;
+    s_ntt_4b_claim_pending = false;
+    s_ntt_4b_claim_ack = false;
+    s_ntt_4b_peer_reserved = false;
+    s_ntt_4b_claim_tick = 0;
     s_ntt_4b_last_bond_valid = true;
     s_ntt_4b_last_bond_tick = now;
     s_ntt_4b_addr = addr;
@@ -4176,7 +4280,21 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
         ntt_test4b_finish("TIMER_START_FAIL");
         return;
     }
-    DEBUG_INFO(0, "[NTT_A2DP_NORM] ARM wait_ready_ms=60000 stable_ms=2000");
+    DEBUG_INFO(0, "[NTT_A2DP_NORM] FIX1 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
+        s_ntt_4b_origin ? "LOCAL" : "PEER", s_ntt_4b_token);
+    if (s_ntt_4b_origin) ntt_test4b_send(NTT_4B_ARM_MSG);
+}
+
+extern "C" void ntt_test4b_peer_rx(const uint8_t *data, uint16_t length)
+{
+    if (!data || length != 8 || data[6] == 0 ||
+        data[7] < NTT_4B_ARM_MSG || data[7] > NTT_4B_ACK_MSG)
+        return;
+    uint32_t lo = 0, hi = 0;
+    memcpy(&lo, data, 4);
+    memcpy(&hi, data + 4, 4);
+    app_bt_start_custom_function_in_bt_thread(lo, hi,
+        (uint32_t)(uintptr_t)ntt_test4b_arm_bt);
 }
 #endif
 
