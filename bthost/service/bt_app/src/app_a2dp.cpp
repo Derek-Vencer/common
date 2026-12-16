@@ -2828,6 +2828,11 @@ find_complete:
             }
             app_bt_rs_profile_protect_ind(device_id, APP_IBRT_A2DP_PROFILE_ID, false, true);
             app_bt_rs_profile_protect_ind(device_id, APP_IBRT_A2DP_PROFILE_ID, false, false);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            // A real OPEN confirms completion; a peer's OPEN_MOCK does not.
+            if (Info->event == BTIF_A2DP_EVENT_STREAM_OPEN)
+                ntt_test4b_avdtp_event(device_id, Info->event);
+#endif
             break;
         case BTIF_A2DP_EVENT_STREAM_OPEN_IND:
             DEBUG_INFO(2,"(d%x) ::A2DP_EVENT_STREAM_OPEN_IND %d", device_id, Info->event);
@@ -3153,6 +3158,13 @@ find_complete:
                 btif_a2dp_update_media_chan_state_to_crtl(&curr_device->remote, false);
             }
             bt_audio_event_handler(device_id, APP_BT_AUDIO_EVENT_A2DP_STREAM_CLOSE, 0);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            // Only notify after the SDK disconnected predicate and all normal
+            // close cleanup. A media-only close must not trigger a new session.
+            if (btif_a2dp_is_disconnected(Stream) &&
+                !curr_device->a2dp_conn_flag && !curr_device->a2dp_disc_on_process)
+                ntt_test4b_avdtp_event(device_id, Info->event);
+#endif
             break;
         case BTIF_A2DP_EVENT_CODEC_INFO:
             DEBUG_INFO(2,"(d%x) ::A2DP_EVENT_CODEC_INFO %d", device_id, Info->event);
