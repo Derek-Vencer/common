@@ -3990,6 +3990,157 @@ extern "C" void ntt_pair_txpwr_boost_start(void)
     DEBUG_INFO(0, "[NTT_PAIR_TXPWR] BOOST_START idx=3 duration=180000ms");
 }
 
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+/* pair_connect_Test2: diagnostic snapshots only, never use the regular
+ * link-state logger (it reapplies peer TX power while boost is active).
+ * All controller and stack reads execute on the Bluetooth thread.
+ */
+static osTimerId s_ntt_handover_200_timer = NULL;
+static osTimerId s_ntt_handover_1000_timer = NULL;
+static uint32_t s_ntt_handover_seq = 0;
+static volatile uint32_t s_ntt_handover_pending_seq = 0;
+
+static void ntt_handover_diag_link(const char *kind, uint8_t dev, uint16_t handle)
+{
+    if (handle == 0 || handle == BT_INVALID_CONN_HANDLE)
+    {
+        DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u unavailable hdl=0x%04x", kind, dev, handle);
+        return;
+    }
+
+    btif_remote_device_t *rdev = btif_me_get_remote_device_by_handle(handle);
+    if (rdev == NULL)
+    {
+        DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x no_rdev", kind, dev, handle);
+        return;
+    }
+
+    rx_agc_t agc = {0};
+    int8_t tx_idx = 0;
+    bool rssi_ok = bt_drv_reg_op_read_rssi_in_dbm(handle, &agc);
+    bool tx_ok = app_bt_get_tx_power_idx(handle, &tx_idx);
+    DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x role=%d stored=%d rssi_ok=%d rssi=%d rxgain=%d tx_ok=%d tx_idx=%d",
+               kind, dev, handle, btif_me_get_current_role(rdev),
+               btif_me_get_remote_device_role(rdev), rssi_ok, agc.rssi, agc.rxgain, tx_ok, tx_idx);
+
+    uint8_t map[10] = {0};
+    if (0 == bt_drv_reg_op_acl_chnmap(handle, map, sizeof(map)))
+    {
+        DEBUG_INFO(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x map=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x",
+                   kind, dev, handle, map[0], map[1], map[2], map[3], map[4],
+                   map[5], map[6], map[7], map[8], map[9]);
+    }
+    else
+    {
+        DEBUG_INFO(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x unavailable", kind, dev, handle);
+    }
+}
+
+static void ntt_handover_diag_snapshot(const char *event, uint32_t event_role)
+{
+    DEBUG_INFO(0, "[NTT_HANDOVER] %s seq=%u event_role=%u ui_role=%d boost_sw=%d tws=%d",
+               event, s_ntt_handover_seq, event_role, app_ibrt_if_get_ui_role(),
+               s_ntt_pair_txpwr_boost, bts_tws_if_is_tws_link_connected());
+    for (uint8_t dev = 0; dev < BT_DEVICE_NUM; ++dev)
+    {
+        struct BT_DEVICE_T *device = app_bt_get_device(dev);
+        if (device != NULL && bts_bt_if_is_dev_link_connected(&device->remote))
+        {
+            ntt_handover_diag_link("MOBILE_DIRECT", dev,
+                                   bts_bt_if_get_dev_acl_handle(&device->remote));
+        }
+        else
+        {
+            DEBUG_INFO(0, "[NTT_HANDOVER_RF] MOBILE_DIRECT dev=%u direct_acl=0", dev);
+        }
+    }
+    if (bts_tws_if_is_tws_link_connected())
+    {
+        ntt_handover_diag_link("PEER_TWS", 0xff, bts_tws_if_get_tws_acl_handle());
+    }
+}
+
+static void ntt_handover_diag_delayed_bt(uint32_t phase, uint32_t seq)
+{
+    if (seq == 0 || seq != s_ntt_handover_pending_seq)
+        return;
+    ntt_handover_diag_snapshot(phase == 3 ? "ROLE_SWITCH_AFTER_200MS" :
+                               "ROLE_SWITCH_AFTER_1000MS", 0xff);
+    if (phase == 4)
+        s_ntt_handover_pending_seq = 0;
+}
+
+static void ntt_handover_diag_200_cb(void const *arg)
+{
+    (void)arg;
+    app_bt_start_custom_function_in_bt_thread(3, s_ntt_handover_pending_seq,
+                                              (uint32_t)(uintptr_t)ntt_handover_diag_delayed_bt);
+}
+static void ntt_handover_diag_1000_cb(void const *arg)
+{
+    (void)arg;
+    app_bt_start_custom_function_in_bt_thread(4, s_ntt_handover_pending_seq,
+                                              (uint32_t)(uintptr_t)ntt_handover_diag_delayed_bt);
+}
+osTimerDef(NTT_HANDOVER_200, ntt_handover_diag_200_cb);
+osTimerDef(NTT_HANDOVER_1000, ntt_handover_diag_1000_cb);
+
+static void ntt_handover_diag_cancel(void)
+{
+    s_ntt_handover_pending_seq = 0;
+    if (s_ntt_handover_200_timer)
+        osTimerStop(s_ntt_handover_200_timer);
+    if (s_ntt_handover_1000_timer)
+        osTimerStop(s_ntt_handover_1000_timer);
+}
+
+static void ntt_handover_diag_event_bt(uint32_t phase, uint32_t role)
+{
+    switch (phase)
+    {
+        case 0:
+        case 1:
+            ntt_handover_diag_cancel();
+            ++s_ntt_handover_seq;
+            ntt_handover_diag_snapshot(phase == 0 ? "ROLE_SWITCH_BEFORE" :
+                                       "ROLE_SWITCH_PASSIVE", role);
+            break;
+        case 2:
+            ntt_handover_diag_cancel();
+            ++s_ntt_handover_seq;
+            ntt_handover_diag_snapshot("ROLE_SWITCH_COMPLETE", role);
+            s_ntt_handover_pending_seq = s_ntt_handover_seq;
+            if (!s_ntt_handover_200_timer)
+                s_ntt_handover_200_timer = osTimerCreate(osTimer(NTT_HANDOVER_200), osTimerOnce, NULL);
+            if (!s_ntt_handover_1000_timer)
+                s_ntt_handover_1000_timer = osTimerCreate(osTimer(NTT_HANDOVER_1000), osTimerOnce, NULL);
+            if (!s_ntt_handover_200_timer || osTimerStart(s_ntt_handover_200_timer, 200) != osOK)
+                DEBUG_INFO(0, "[NTT_HANDOVER] 200ms timer unavailable");
+            if (!s_ntt_handover_1000_timer || osTimerStart(s_ntt_handover_1000_timer, 1000) != osOK)
+                DEBUG_INFO(0, "[NTT_HANDOVER] 1000ms timer unavailable");
+            break;
+        case 5:
+            ntt_handover_diag_cancel();
+            ntt_handover_diag_snapshot("ROLE_SWITCH_FAILED", role);
+            break;
+        case 6:
+            ntt_handover_diag_snapshot("IBRT_CONNECTED_BASELINE", role);
+            break;
+        case 7:
+            ntt_handover_diag_snapshot("A2DP_START_BASELINE", role);
+            break;
+        default:
+            break;
+    }
+}
+
+extern "C" void ntt_handover_diag_event(uint32_t phase, uint32_t role)
+{
+    app_bt_start_custom_function_in_bt_thread(phase, role,
+                                              (uint32_t)(uintptr_t)ntt_handover_diag_event_bt);
+}
+#endif
+
 bool app_bt_checker_print_link_state(const char* tag, btif_remote_device_t *btm_conn)
 {
     btif_cmgr_handler_t *cmgr_handler = NULL;
