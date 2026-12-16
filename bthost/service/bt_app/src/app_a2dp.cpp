@@ -57,6 +57,9 @@
 #include "cqueue.h"
 #include "btapp.h"
 #include "app_bt.h"
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event);
+#endif
 #include "apps.h"
 #include "audio_policy.h"
 #include "app_bt_media_manager.h"
@@ -2557,9 +2560,15 @@ void a2dp_callback(uint8_t device_id, a2dp_stream_t *Stream, const a2dp_callback
             break;
         case BTIF_A2DP_EVENT_AVDTP_DISCONNECT:
             DEBUG_INFO(3,"(d%x) ::A2DP_EVENT_AVDTP_DISCONNECT %d st = %p", device_id, Info->event, Stream);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_avdtp_event(device_id, Info->event);
+#endif
             break;
         case BTIF_A2DP_EVENT_AVDTP_CONNECT:
             DEBUG_INFO(3,"(d%x) ::A2DP_EVENT_AVDTP_CONNECT %d st = %p", device_id, Info->event, Stream);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_A2DP_SUPPORT) && defined(BT_HFP_SUPPORT) && !defined(BQB_PTS_TEST)
+            ntt_test4b_avdtp_event(device_id, Info->event);
+#endif
 
 			//set_pair_status(1);
 #ifdef BT_USB_AUDIO_DUAL_MODE
