@@ -3967,6 +3967,13 @@ extern "C" void ntt_pair_txpwr_boost_stop(void)
 extern "C" void ntt_pair_txpwr_boost_start(void)
 {
     ntt_pair_txpwr_boost_stop();
+#if defined(IBRT) && !defined(BQB_PTS_TEST)
+    /* pair_connect_Test3: isolate Test22 peer power override.
+     * Keep controller automatic power control; no new register writes.
+     */
+    DEBUG_INFO(0, "[NTT_PAIR_TXPWR] TEST3 BOOST_BYPASS auto_power_control");
+    return;
+#endif
     if (!s_ntt_pair_txpwr_timer)
         s_ntt_pair_txpwr_timer = osTimerCreate(osTimer(NTT_PAIR_TXPWR_TIMER), osTimerOnce, NULL);
     if (!s_ntt_pair_txpwr_timer ||
@@ -4022,6 +4029,17 @@ static void ntt_handover_diag_link(const char *kind, uint8_t dev, uint16_t handl
     DEBUG_INFO(0, "[NTT_HANDOVER_RF] %s dev=%u hdl=0x%04x role=%d stored=%d rssi_ok=%d rssi=%d rxgain=%d tx_ok=%d tx_idx=%d",
                kind, dev, handle, btif_me_get_current_role(rdev),
                btif_me_get_remote_device_role(rdev), rssi_ok, agc.rssi, agc.rxgain, tx_ok, tx_idx);
+
+    /* Test3: read the controller map through the existing HCI path.
+     * The direct register API returned unavailable in Test2.
+     * Responses are asynchronous; correlate by handle, not arrival order.
+     */
+    if (dev == 0xff)
+        ntt_afh_peer_handle = handle;
+    else
+        ntt_afh_mobile_handle = handle;
+    DEBUG_INFO(0, "[NTT_HANDOVER_AFH] %s dev=%u hdl=0x%04x HCI_READ", kind, dev, handle);
+    ntt_afh_read_map(handle);
 
     uint8_t map[10] = {0};
     if (0 == bt_drv_reg_op_acl_chnmap(handle, map, sizeof(map)))
