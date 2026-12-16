@@ -87,7 +87,6 @@ typedef enum
     APP_TWS_CMD_SYNC_EQ6_MODE    = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1C,
     APP_TWS_CMD_NTT_DELETE_MOBILE_RECORD = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1D,
     APP_TWS_CMD_NTT_A2DP_SLAVE_READY = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1E,
-    APP_TWS_CMD_NTT_LOW_BAT_PROMPT_SYNC = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x1F,
 #endif
 #endif
 //-------------------------------------------------------------------------------------------------------
@@ -157,7 +156,6 @@ bool ntt_case_state_are_both_out(void);
 
 void ntt_key_request_mobile_reconnect(void);
 void ntt_tws_delete_mobile_record_sync(const uint8_t *mobile_addr);
-bool ntt_low_bat_prompt_tws_send(uint16_t state);
 
 #ifdef __cplusplus
 }

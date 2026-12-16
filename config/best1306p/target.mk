@@ -1,6 +1,6 @@
 CHIP        ?= best1306p
 
-DEBUG       ?= 1
+DEBUG       ?= 0
 
 FPGA        ?= 0
 
@@ -73,7 +73,6 @@ AUDIO_OUTPUT_DIFF ?= 0
 
 # NTT SBC Bitpool 39 test
 LDFLAGS_IMAGE += --wrap=btif_a2dp_register
-LDFLAGS_IMAGE += --wrap=avdtp_discover
 
 export CFG_APP_BAS ?= 1
 

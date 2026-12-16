@@ -1,0 +1,170 @@
+[35mapps/audioplayers/a2dp_decoder/a2dp_decoder.cpp[m[36m:[m[32m1941[m[36m:[m            else if(codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mapps/audioplayers/a2dp_decoder/a2dp_decoder.cpp[m[36m:[m[32m1993[m[36m:[m            else if(codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mapps/audioplayers/a2dp_decoder/a2dp_decoder.cpp[m[36m:[m[32m2922[m[36m:[m        case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mapps/audioplayers/a2dp_decoder/a2dp_decoder.cpp[m[36m:[m[32m3131[m[36m:[m        case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mapps/audioplayers/a2dp_decoder/a2dp_decoder.cpp[m[36m:[m[32m3161[m[36m:[m        case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mapps/audioplayers/audio_trigger/version1/audio_trigger_a2dp.cpp[m[36m:[m[32m342[m[36m:[m    else if (codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/adapter/inc/bt/common/a2dp_common_define.h[m[36m:[m[32m275[m[36m:[m#define BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m   0x02
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m748[m[36m:[m    ret = btif_a2dp_is_remote_support_codec(curr_device->btif_a2dp_stream, BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m, 0, 0);
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m2188[m[36m:[m    case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m2753[m[36m:[m            else if (Info->p.configReq->codec.codecType == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m2757[m[36m:[m                curr_device->codec_type = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m3090[m[36m:[m                    if (curr_device->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m3214[m[36m:[m            else if(Info->p.codec->codecType == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m) {
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m3606[m[36m:[m            else if (Info->p.configReq->codec.codecType == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_app/src/app_a2dp.cpp[m[36m:[m[32m3616[m[36m:[m                curr_device->codec_type = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_app/src/app_bt.cpp[m[36m:[m[32m3900[m[36m:[m        else if (force_use_codec == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m543[m[36m:[m        case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m822[m[36m:[m    else if (curr_device->base_device->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m935[m[36m:[m        else if (curr_device->base_device->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m1040[m[36m:[m        else if (curr_device->base_device->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m1263[m[36m:[m        case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m1276[m[36m:[m            packet_node->codec_type = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m1476[m[36m:[m    if (packet_sent->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m1567[m[36m:[m    if (packet_node->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m1783[m[36m:[m                encode_type = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m2108[m[36m:[m                if (Info->p.configReq->codec.codecType == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m2110[m[36m:[m                    curr_device->base_device->codec_type = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m2434[m[36m:[m            if (Info->p.configReq->codec.codecType == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m2728[m[36m:[m        if (curr_codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_a2dp_source.cpp[m[36m:[m[32m2856[m[36m:[m        if (curr_device->base_device->a2dp_streamming && curr_device->base_device->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/service/bt_source/src/app_source_aac.cpp[m[36m:[m[32m181[m[36m:[m    source_packet->codec_type = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_source/src/app_source_aac.cpp[m[36m:[m[32m215[m[36m:[m    a2dp_source_aac_avdtpcodec.codecType = BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m;
+[35mbthost/service/bt_source/src/bt_source.cpp[m[36m:[m[32m789[m[36m:[m        if (device->base_device->a2dp_streamming && device->base_device->codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mbthost/stack/bt_if/inc/a2dp_api.h[m[36m:[m[32m160[m[36m:[m            // valid value: BT_A2DP_CODEC_TYPE_SBC, BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m, BT_A2DP_CODEC_TYPE_NON_A2DP
+[35mbthost/stack/bt_if/inc/a2dp_api.h[m[36m:[m[32m234[m[36m:[m#define BTIF_A2DP_ERR_[1;31mINVALID_OBJECT_TYPE[m              0xD6
+[35mbthost/stack/bt_if/inc/a2dp_api.h[m[36m:[m[32m238[m[36m:[m#define BTIF_A2DP_ERR_[1;31mINVALID_CHANNELS[m                 0xD8
+[35mbthost/stack/bt_if/inc/bt_if.h[m[36m:[m[32m174[m[36m:[mvoid btif_pts_source_send_[1;31mset_configuration_cmd[m(void);
+[35mbthost/stack/bt_profiles/inc/a2dp_i.h[m[36m:[m[32m87[m[36m:[m#define AVDTP_[1;31mINVALID_OBJECT_TYPE[m                   0xD6
+[35mbthost/stack/bt_profiles/inc/a2dp_i.h[m[36m:[m[32m89[m[36m:[m#define AVDTP_[1;31mINVALID_CHANNELS[m                      0xD8
+[35mbthost/stack/bt_profiles/inc/a2dp_i.h[m[36m:[m[32m94[m[36m:[m#define AVDTP_[1;31mINVALID_DRC[m                           0xE4
+[35mbthost/stack/bt_profiles/inc/a2dp_i.h[m[36m:[m[32m643[m[36m:[m    int8 (*[1;31msetconf_apply[m_cb)(struct avdtp_control_t* avdtp_ctl, struct avdtp_local_sep *local_sep, struct avdtp_config_request* cfg_req);
+[35mbthost/stack/bt_profiles/inc/a2dp_i.h[m[36m:[m[32m1006[m[36m:[mvoid pts_send_[1;31mset_configuration_cmd[m(void);
+Binary file [35mlib/bes/best1306p/PRO_0001/ibrt_libbt_api_sbc_enc_2m_hfp_aob_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0001/ibrt_libbt_profiles_sbc_enc_hfp_2m_aob_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0002/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0002/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0003/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0003/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0004/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0004/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0005/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0005/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0005/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0006/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0006/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0008/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0008/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0008/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0008/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0008/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0008/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0009/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0009/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0009/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0010/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0010/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0011/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0011/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0012/ibrt_libbt_api_sbc_enc_2m_hfp_aob_dip_ble_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0012/ibrt_libbt_profiles_sbc_enc_hfp_2m_aob_dip_ble_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0013/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0013/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0014/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0014/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0015/PRO_0015_ibrt_libbt_profiles.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0015/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_anc.a[m matches
+Binary file [35mlib/bes/best1306p/PRO_0015/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_anc.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0001/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0001/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble_gatt.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0001/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0001/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gatt.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0003/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0003/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0004/ibrt_libbt_api_sbc_enc_2m_hfp_aob_dip_ble_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0004/ibrt_libbt_profiles_sbc_enc_hfp_2m_aob_dip_ble_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0005/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ARM_CMNS_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0005/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ARM_CMNS_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0006/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0006/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0007/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0007/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0008/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_anc.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0008/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_anc.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gatt.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gatt.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0009/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0010/ibrt_libbt_api_sbc_enc_2m_hfp_aob_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0010/ibrt_libbt_profiles_sbc_enc_hfp_2m_aob_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0011/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble_gfps_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1502p/PRO_0011/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1502p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0001/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0001/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0001/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0001/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0002/ibrt_libbt_api_ai_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0002/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0003/ibrt_libbt_api_ai_sbc_enc_2m_hfp_aob_dip_ble_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1503/PRO_0003/ibrt_libbt_profiles_sbc_enc_hfp_2m_aob_dip_ble_gatt_anc.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_gfps_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_stero.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_gfps_gatt_anc_stero.a[m matches
+Binary file [35mlib/bes/best1503/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_stero.a[m matches
+Binary file [35mlib/besui/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc.a[m matches
+Binary file [35mlib/besui/best1306p/ibrt_libbt_api_sbc_enc_2m_hfp_dip_ble_anc_stero.a[m matches
+Binary file [35mlib/besui/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc.a[m matches
+Binary file [35mlib/besui/best1306p/ibrt_libbt_profiles_sbc_enc_hfp_2m_dip_ble_anc_stero.a[m matches
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m1543[m[36m:[m    if(codec_type ==  BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m3067[m[36m:[m        codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m) {
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m3257[m[36m:[m    if(codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m3592[m[36m:[m            else if (codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m3835[m[36m:[m        if (codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m)
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m4001[m[36m:[m        if (codec_type == BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m) {
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m4343[m[36m:[m                case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m4585[m[36m:[m                case BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m:
+[35mservices/audio_bt/app_bt_stream.cpp[m[36m:[m[32m9361[m[36m:[m    }else if(codec_type ==  BT_[1;31mA2DP_CODEC_TYPE_MPEG2_4_AAC[m){
+Binary file [35mtools/best1306p.bin[m matches
+Binary file [35mtools/best1306p_20260113.bin[m matches

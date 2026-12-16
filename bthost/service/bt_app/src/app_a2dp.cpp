@@ -65,9 +65,6 @@
 #include "hci_api.h"
 #include "hal_bootmode.h"
 #include "bt_drv_reg_op.h"
-#ifdef __FACTORY_MODE_SUPPORT__
-#include "app_factory.h"
-#endif
 
 #ifdef BT_USB_AUDIO_DUAL_MODE
 #include "btusb_audio.h"
@@ -392,17 +389,14 @@ void a2dp_init(void)
                 a2dp_avdtpcodec.elements,
                 a2dp_codec_elements);
 
-            /* Report the runtime codec elements, not the original const table. */
-            if (a2dp_avdtpcodec.elements && a2dp_avdtpcodec.elemLen == 4)
-            {
-                DEBUG_INFO(0,
-                    "[BQB_SBC_CAP] index=%d cap=%02X %02X %02X %02X",
-                    i,
-                    a2dp_avdtpcodec.elements[0],
-                    a2dp_avdtpcodec.elements[1],
-                    a2dp_avdtpcodec.elements[2],
-                    a2dp_avdtpcodec.elements[3]);
-            }
+            /* Print the registered SBC Sink codec capability for BQB verification. */
+            DEBUG_INFO(0,
+                "[BQB_SBC_CAP] index=%d cap=%02X %02X %02X %02X",
+                i,
+                a2dp_codec_elements[0],
+                a2dp_codec_elements[1],
+                a2dp_codec_elements[2],
+                a2dp_codec_elements[3]);
 
 #if defined(A2DP_AAC_ON)
             a2dp_codec_aac_init(i);
@@ -476,11 +470,7 @@ void a2dp_init(void)
     }
 }
 
-#ifdef BQB_PTS_TEST
-#define NTT_SBC_MAX_BITPOOL 53
-#else
 #define NTT_SBC_MAX_BITPOOL 35
-#endif
 
 static uint8_t ntt_sbc_codec_elements[4] = {
     0x3F, 0xFF, 0x02, NTT_SBC_MAX_BITPOOL
@@ -2570,16 +2560,6 @@ void a2dp_callback(uint8_t device_id, a2dp_stream_t *Stream, const a2dp_callback
             break;
         case BTIF_A2DP_EVENT_AVDTP_CONNECT:
             DEBUG_INFO(3,"(d%x) ::A2DP_EVENT_AVDTP_CONNECT %d st = %p", device_id, Info->event, Stream);
-#ifdef BQB_PTS_TEST
-            // Incoming A2DP on an incoming ACL, without an established HFP/AVRCP profile.
-            // Keep the guard until ACL reset so queued connects cannot escape after CLOSE.
-            if (curr_device->acl_is_connected && curr_device->btm_conn &&
-                !btif_me_get_remote_device_initiator(curr_device->btm_conn) &&
-                !curr_device->hf_conn_flag && !curr_device->avrcp_conn_flag)
-            {
-                ntt_bqb_a2dp_set_isolation(device_id, true);
-            }
-#endif
 
 			//set_pair_status(1);
 #ifdef BT_USB_AUDIO_DUAL_MODE

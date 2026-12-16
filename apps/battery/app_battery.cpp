@@ -158,12 +158,10 @@ extern "C" bool app_usbaudio_mode_on(void);
 #endif
 #define APP_BATTERY_CHARGING_PERIODIC_MS (APP_BATTERY_MEASURE_PERIODIC_NORMAL_MS)
 
-#ifndef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
 #define LOW_BAT_VOICE_INTERVAL_COUNT    (30) //5min
 
 static uint16_t g_low_bat_voice_count = 0;
 static bool g_low_bat_voice_first = true;
-#endif
 
 #define APP_BATTERY_SET_MESSAGE(appevt, status, volt) (appevt = (((uint32_t)status&0xffff)<<16)|(volt&0xffff))
 #define APP_BATTERY_GET_STATUS(appevt, status) (status = (appevt>>16)&0xffff)
@@ -2071,281 +2069,6 @@ static void app_battery_event_process(enum APP_BATTERY_STATUS_T status, APP_BATT
 
 }
 
-#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
-/*
- * One prompt request per TWS pair per 300 seconds. The original UNDERVOLT
- * ADC decision is the source of truth; percentages are not reinterpreted.
- * All state and playback requests run in APP_MODULE_BATTERY. TWS RX and
- * timer callbacks only post mailbox events. The other ear mirrors the
- * remaining interval so that the schedule follows the UI Master.
- */
-#define NTT_LOW_BAT_INTERVAL_MS       300000U
-#define NTT_LOW_BAT_PEER_STALE_MS      35000U
-#define NTT_LOW_BAT_ROLE_RETRY_MS       1000U
-#define NTT_LOW_BAT_IDLE_SYNC_MS      120000U
-#define NTT_LOW_BAT_STATE_VALID       0x8000U
-#define NTT_LOW_BAT_STATE_LOW         0x4000U
-#define NTT_LOW_BAT_STATE_OWNER       0x2000U
-#define NTT_LOW_BAT_REMAIN_MASK       0x0FFFU
-#define NTT_LOW_BAT_REMAIN_UNIT_MS       100U
-#define NTT_LOW_BAT_EVT_PEER           0xFEU
-#define NTT_LOW_BAT_EVT_TIMER          0xFDU
-
-static volatile bool ntt_low_bat_enabled = false;
-static bool ntt_low_bat_local_known = false;
-static bool ntt_low_bat_local_low = false;
-static bool ntt_low_bat_peer_known = false;
-static bool ntt_low_bat_peer_low = false;
-static bool ntt_low_bat_armed = false;
-static bool ntt_low_bat_owner_last = false;
-static bool ntt_low_bat_role_known = false;
-static bool ntt_low_bat_role_guard = false;
-static uint32_t ntt_low_bat_role_guard_until = 0;
-static uint32_t ntt_low_bat_peer_tick = 0;
-static uint32_t ntt_low_bat_deadline = 0;
-static bool ntt_low_bat_tx_valid = false;
-static uint16_t ntt_low_bat_last_tx_state = 0;
-static uint32_t ntt_low_bat_last_tx_tick = 0;
-static osTimerId ntt_low_bat_prompt_timer = NULL;
-
-static void ntt_low_bat_post_event(uint32_t event, uint16_t value)
-{
-    if (!ntt_low_bat_enabled)
-        return;
-    APP_MESSAGE_BLOCK msg = {};
-    msg.mod_id = APP_MODULE_BATTERY;
-#if defined(USE_BASIC_THREADS)
-    msg.mod_level = APP_MOD_LEVEL_0;
-#endif
-    APP_BATTERY_SET_MESSAGE(msg.msg_body.message_id, event, value);
-    app_mailbox_put(&msg);
-}
-
-static void ntt_low_bat_prompt_timer_cb(void const *argument)
-{
-    (void)argument;
-    ntt_low_bat_post_event(NTT_LOW_BAT_EVT_TIMER, 0);
-}
-osTimerDef(NTT_LOW_BAT_PROMPT_TIMER, ntt_low_bat_prompt_timer_cb);
-
-void ntt_low_bat_prompt_peer_rx(uint16_t state)
-{
-    /* Use the existing app thread, not the TWS receive thread, for media. */
-    ntt_low_bat_post_event(NTT_LOW_BAT_EVT_PEER, state);
-}
-
-static uint32_t ntt_low_bat_remaining_ms(uint32_t now)
-{
-    if (!ntt_low_bat_armed)
-        return 0;
-    const int32_t delta = (int32_t)(ntt_low_bat_deadline - now);
-    if (delta <= 0)
-        return 0;
-    const uint32_t remain = TICKS_TO_MS((uint32_t)delta);
-    return remain ? remain : 1U;
-}
-
-static bool ntt_low_bat_local_available(void)
-{
-    return ntt_low_bat_enabled && ntt_low_bat_local_known &&
-           !app_battery_is_charging() &&
-           ntt_case_state_get_local() != NTT_CASE_STATE_IN_CASE;
-}
-
-static void ntt_low_bat_publish(void)
-{
-    if (!ntt_low_bat_enabled || !ntt_low_bat_local_known ||
-        !bts_tws_if_is_tws_link_connected())
-        return;
-    const uint32_t now = hal_sys_timer_get();
-    const uint32_t remain = ntt_low_bat_remaining_ms(now);
-    uint16_t state = NTT_LOW_BAT_STATE_VALID |
-        (uint16_t)((remain + NTT_LOW_BAT_REMAIN_UNIT_MS - 1U) /
-                   NTT_LOW_BAT_REMAIN_UNIT_MS);
-    if (ntt_low_bat_local_available() && ntt_low_bat_local_low)
-        state |= NTT_LOW_BAT_STATE_LOW;
-    if (app_ibrt_if_get_ui_role() == TWS_UI_MASTER)
-        state |= NTT_LOW_BAT_STATE_OWNER;
-    /* Active sessions refresh on existing ADC events. Idle unchanged
-     * states are sent at most once per 120 seconds. */
-    if (!(state & NTT_LOW_BAT_STATE_LOW) && !remain &&
-        ntt_low_bat_tx_valid && ntt_low_bat_last_tx_state == state &&
-        (uint32_t)(now - ntt_low_bat_last_tx_tick) <
-            MS_TO_TICKS(NTT_LOW_BAT_IDLE_SYNC_MS))
-        return;
-    if (ntt_low_bat_prompt_tws_send(state))
-    {
-        ntt_low_bat_tx_valid = true;
-        ntt_low_bat_last_tx_state = state;
-        ntt_low_bat_last_tx_tick = now;
-    }
-}
-
-static void ntt_low_bat_timer_stop(void)
-{
-    if (ntt_low_bat_prompt_timer != NULL)
-        osTimerStop(ntt_low_bat_prompt_timer);
-}
-
-static void ntt_low_bat_timer_arm(uint32_t delay_ms)
-{
-    if (ntt_low_bat_prompt_timer == NULL)
-        ntt_low_bat_prompt_timer =
-            osTimerCreate(osTimer(NTT_LOW_BAT_PROMPT_TIMER), osTimerOnce, NULL);
-    if (ntt_low_bat_prompt_timer != NULL)
-        osTimerStart(ntt_low_bat_prompt_timer, delay_ms ? delay_ms : 1U);
-    /* A failed timer allocation still retries on the existing ADC events. */
-}
-
-static void ntt_low_bat_prompt_service(bool publish)
-{
-    if (!ntt_low_bat_enabled)
-        return;
-    const uint32_t now = hal_sys_timer_get();
-    const bool linked = bts_tws_if_is_tws_link_connected();
-    if (!linked)
-        ntt_low_bat_tx_valid = false;
-    if (!linked || (ntt_low_bat_peer_known &&
-        (uint32_t)(now - ntt_low_bat_peer_tick) > MS_TO_TICKS(NTT_LOW_BAT_PEER_STALE_MS)))
-    {
-        ntt_low_bat_peer_known = false;
-        ntt_low_bat_peer_low = false;
-    }
-
-    const bool local_available = ntt_low_bat_local_available();
-    const bool local_low = local_available && ntt_low_bat_local_low;
-    const bool peer_low = linked && ntt_low_bat_peer_known &&
-        ntt_low_bat_peer_low && ntt_case_state_get_peer() != NTT_CASE_STATE_IN_CASE;
-    const bool active = local_low || peer_low;
-    const bool owner = !linked || app_ibrt_if_get_ui_role() == TWS_UI_MASTER;
-
-    if (!ntt_low_bat_role_known || owner != ntt_low_bat_owner_last)
-    {
-        /* Give an in-flight old-Master cooldown a short chance to arrive
-         * if the role changes at the exact expiry. Do not restart 300s. */
-        ntt_low_bat_role_guard = ntt_low_bat_role_known && owner && linked;
-        ntt_low_bat_role_guard_until = now + MS_TO_TICKS(NTT_LOW_BAT_ROLE_RETRY_MS);
-        ntt_low_bat_role_known = true;
-        ntt_low_bat_owner_last = owner;
-        ntt_low_bat_tx_valid = false;
-        BATTERY_TRACE(2, "[NTT_LOW_BAT] OWNER=%d remain_ms=%u",
-            owner, (unsigned)ntt_low_bat_remaining_ms(now));
-        publish = true;
-    }
-    if (!linked || !owner ||
-        (int32_t)(ntt_low_bat_role_guard_until - now) <= 0)
-        ntt_low_bat_role_guard = false;
-
-    if (!active)
-    {
-        if (ntt_low_bat_armed)
-            BATTERY_TRACE(0, "[NTT_LOW_BAT] STOP no active low battery");
-        ntt_low_bat_armed = false;
-        ntt_low_bat_timer_stop();
-    }
-    else if (!local_available)
-    {
-        /* In-box or charging ears never originate playback. Preserve the
-         * mirrored deadline for a peer that remains out of the case. */
-        ntt_low_bat_timer_stop();
-    }
-    else
-    {
-        const uint32_t remain = ntt_low_bat_remaining_ms(now);
-        if (owner && (!ntt_low_bat_armed || remain == 0))
-        {
-            if (ntt_low_bat_role_guard)
-            {
-                BATTERY_TRACE(0, "[NTT_LOW_BAT] ROLE_GUARD wait for cooldown");
-                ntt_low_bat_timer_arm(NTT_LOW_BAT_ROLE_RETRY_MS);
-                if (publish)
-                    ntt_low_bat_publish();
-                return;
-            }
-            /* Recheck ownership before requesting the existing sync prompt. */
-            if (!bts_tws_if_is_tws_link_connected() ||
-                app_ibrt_if_get_ui_role() == TWS_UI_MASTER)
-            {
-                ntt_low_bat_armed = true;
-                ntt_low_bat_deadline = hal_sys_timer_get() +
-                    MS_TO_TICKS(NTT_LOW_BAT_INTERVAL_MS);
-                BATTERY_TRACE(3, "[NTT_LOW_BAT] PROMPT_REQUEST local=%d peer=%d interval_ms=%u",
-                    local_low, peer_low, (unsigned)NTT_LOW_BAT_INTERVAL_MS);
-                /* Publish the new cooldown before handing the prompt to the
-                 * existing TWS media queue; no separate peer play request. */
-                ntt_low_bat_publish();
-                media_PlayAudio(AUD_ID_BT_BATTERY_LOW, 0);
-                ntt_low_bat_timer_arm(ntt_low_bat_remaining_ms(hal_sys_timer_get()));
-                return;
-            }
-        }
-        /* The Slave keeps the deadline but cannot generate a second prompt.
-         * If it becomes Master around expiry, the short retry resumes it. */
-        ntt_low_bat_timer_arm(remain ? remain : NTT_LOW_BAT_ROLE_RETRY_MS);
-    }
-    if (publish)
-        ntt_low_bat_publish();
-}
-
-static void ntt_low_bat_prompt_on_sample(uint32_t status)
-{
-    const bool low = (status == APP_BATTERY_STATUS_UNDERVOLT) &&
-        !app_battery_is_charging() &&
-        ntt_case_state_get_local() != NTT_CASE_STATE_IN_CASE;
-    if (!ntt_low_bat_local_known || low != ntt_low_bat_local_low)
-    {
-        BATTERY_TRACE(2, "[NTT_LOW_BAT] LOCAL_LOW=%d remain_ms=%u",
-            low, (unsigned)ntt_low_bat_remaining_ms(hal_sys_timer_get()));
-    }
-    ntt_low_bat_local_known = true;
-    ntt_low_bat_local_low = low;
-    ntt_low_bat_prompt_service(true);
-}
-
-static void ntt_low_bat_prompt_on_peer(uint16_t state)
-{
-    if (!ntt_low_bat_enabled)
-        return;
-    if (state == 0 || !bts_tws_if_is_tws_link_connected())
-    {
-        ntt_low_bat_tx_valid = false;
-        ntt_low_bat_peer_known = false;
-        ntt_low_bat_peer_low = false;
-        ntt_low_bat_prompt_service(false);
-        return;
-    }
-    const uint32_t units = state & NTT_LOW_BAT_REMAIN_MASK;
-    if (!(state & NTT_LOW_BAT_STATE_VALID) || (state & 0x1000U) ||
-        units > NTT_LOW_BAT_INTERVAL_MS / NTT_LOW_BAT_REMAIN_UNIT_MS)
-        return;
-
-    const uint32_t now = hal_sys_timer_get();
-    const bool low = (state & NTT_LOW_BAT_STATE_LOW) != 0;
-    if (!ntt_low_bat_peer_known || low != ntt_low_bat_peer_low)
-    {
-        BATTERY_TRACE(2, "[NTT_LOW_BAT] PEER_LOW=%d remain_ms=%u",
-            low, (unsigned)ntt_low_bat_remaining_ms(now));
-    }
-    ntt_low_bat_peer_known = true;
-    ntt_low_bat_peer_low = low;
-    ntt_low_bat_peer_tick = now;
-
-    const uint32_t incoming_ms = units * NTT_LOW_BAT_REMAIN_UNIT_MS;
-    const uint32_t current_ms = ntt_low_bat_remaining_ms(now);
-    /* A Master snapshot carries the latest cooldown. A Slave snapshot
-     * may seed a newly promoted Master only when it has no schedule.
-     * Ignore sub-200ms rounding/transport jitter to avoid deadline creep. */
-    if (incoming_ms && (!ntt_low_bat_armed ||
-        ((state & NTT_LOW_BAT_STATE_OWNER) && incoming_ms > current_ms + 200U)))
-    {
-        ntt_low_bat_armed = true;
-        ntt_low_bat_deadline = now + MS_TO_TICKS(incoming_ms);
-        BATTERY_TRACE(1, "[NTT_LOW_BAT] SYNC_REMAIN=%u", (unsigned)incoming_ms);
-    }
-    ntt_low_bat_prompt_service(false);
-}
-#endif /* NTT_LOW_BAT_PROMPT_SYNC_ENABLED */
-
 #ifdef BT_BUILD_WITH_CUSTOMER_HOST
 int app_status_battery_report(uint8_t level)
 {
@@ -2482,7 +2205,7 @@ int app_battery_handle_process_normal(uint32_t status,  union APP_BATTERY_MSG_PR
             */
             /* The shared check runs below after the valid ADC update. */
 
-        #if defined(MEDIA_PLAYER_SUPPORT) && !defined(NTT_LOW_BAT_PROMPT_SYNC_ENABLED)
+        #ifdef MEDIA_PLAYER_SUPPORT
 
             /*
             * Battery check runs every 10 seconds.
@@ -2532,13 +2255,11 @@ int app_battery_handle_process_normal(uint32_t status,  union APP_BATTERY_MSG_PR
             * Reset low-battery voice state only when
             * battery is no longer under-voltage.
             */
-#ifndef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
             if (status != APP_BATTERY_STATUS_UNDERVOLT)
             {
                 g_low_bat_voice_count = 0;
                 g_low_bat_voice_first = true;
             }
-#endif
 
             /*
             * prams.volt is an actual ADC measurement.
@@ -2915,19 +2636,6 @@ static int app_battery_handle_process(APP_MESSAGE_BODY *msg_body)
     }
 #endif
 
-#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
-    if (status == NTT_LOW_BAT_EVT_PEER)
-    {
-        ntt_low_bat_prompt_on_peer(msg_prams.prams);
-        return 0;
-    }
-    if (status == NTT_LOW_BAT_EVT_TIMER)
-    {
-        ntt_low_bat_prompt_service(false);
-        return 0;
-    }
-#endif
-
     uint32_t generatedSeed = hal_sys_timer_get();
     for (uint8_t index = 0; index < sizeof(bt_global_addr); index++)
     {
@@ -2975,12 +2683,6 @@ static int app_battery_handle_process(APP_MESSAGE_BODY *msg_body)
                 break;
         }
 
-#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
-        if (voltage_sample && app_battery_is_measurement_valid())
-            ntt_low_bat_prompt_on_sample(status);
-        else if (status == APP_BATTERY_STATUS_CHARGING)
-            ntt_low_bat_prompt_service(true);
-#endif
         if (app_battery_measure.currlevel <= 100)
         {
             app_ibrt_customif_cmd_sync_battery_level(app_battery_get_precise_percent());
@@ -3241,9 +2943,6 @@ int app_battery_start(void)
 {
     BATTERY_TRACE(2,"%s %d",__func__, APP_BATTERY_MEASURE_PERIODIC_FAST_MS);
 
-#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
-    ntt_low_bat_enabled = true;
-#endif
     app_battery_timer_start(APP_BATTERY_MEASURE_PERIODIC_FAST);
 
     return 0;
@@ -3251,11 +2950,6 @@ int app_battery_start(void)
 
 int app_battery_stop(void)
 {
-#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
-    ntt_low_bat_enabled = false;
-    ntt_low_bat_tx_valid = false;
-    ntt_low_bat_timer_stop();
-#endif
     osTimerStop(app_battery_timer);
 
     return 0;
@@ -3263,16 +2957,6 @@ int app_battery_stop(void)
 
 int app_battery_close(void)
 {
-#ifdef NTT_LOW_BAT_PROMPT_SYNC_ENABLED
-    ntt_low_bat_enabled = false;
-    ntt_low_bat_timer_stop();
-    ntt_low_bat_local_known = false;
-    ntt_low_bat_peer_known = false;
-    ntt_low_bat_tx_valid = false;
-    ntt_low_bat_role_known = false;
-    ntt_low_bat_role_guard = false;
-    ntt_low_bat_armed = false;
-#endif
     hal_gpadc_close(HAL_GPADC_CHAN_BATTERY);
 
     return 0;
