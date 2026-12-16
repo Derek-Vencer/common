@@ -1079,6 +1079,51 @@ void besui_hfp_state_event(const bt_bdaddr_t* addr, ibrt_conn_hfp_state_change *
 }
 #endif
 
+/* v0.9.50_pair_connect_Test1: read-only direct mobile ACL role diagnostics.
+ * Never substitute an IBRT/snoop handle or request a role switch here.
+ */
+static void ntt_mobile_acl_role_diag(const char *event, const bt_bdaddr_t *addr,
+                                     uint8_t device_id, uint8_t reason)
+{
+#if defined(IBRT) && !defined(BQB_PTS_TEST)
+    if (addr == NULL || !bts_bt_if_is_dev_link_connected(addr))
+    {
+        EARBUDS_TRACE(0, "[NTT_MOBILE_ROLE] %s dev=%u reason=0x%02x direct_acl=0 ui_role=%d",
+                      event, device_id, reason, app_ibrt_if_get_ui_role());
+        return;
+    }
+
+    uint16_t handle = bts_bt_if_get_dev_acl_handle(addr);
+    if (handle == 0 || handle == BT_INVALID_CONN_HANDLE)
+    {
+        EARBUDS_TRACE(0, "[NTT_MOBILE_ROLE] %s dev=%u reason=0x%02x invalid_hdl=0x%04x",
+                      event, device_id, reason, handle);
+        return;
+    }
+
+    btif_remote_device_t *rdev = btif_me_get_remote_device_by_handle(handle);
+    if (rdev == NULL)
+    {
+        EARBUDS_TRACE(0, "[NTT_MOBILE_ROLE] %s dev=%u reason=0x%02x hdl=0x%04x role_unavailable",
+                      event, device_id, reason, handle);
+        return;
+    }
+
+    btif_connection_role_t current = btif_me_get_current_role(rdev);
+    btif_connection_role_t stored = btif_me_get_remote_device_role(rdev);
+    const char *role = current == BTIF_BCR_MASTER ? "MASTER" :
+                       current == BTIF_BCR_SLAVE ? "SLAVE" : "OTHER";
+    EARBUDS_TRACE(0, "[NTT_MOBILE_ROLE] %s dev=%u reason=0x%02x direct_acl=1 hdl=0x%04x role=%s current=%d stored=%d ui_role=%d",
+                  event, device_id, reason, handle, role, current, stored,
+                  app_ibrt_if_get_ui_role());
+#else
+    (void)event;
+    (void)addr;
+    (void)device_id;
+    (void)reason;
+#endif
+}
+
 void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_state_change *state)
 {
     if (addr != NULL)
@@ -1105,6 +1150,7 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
         case IBRT_CONN_A2DP_IDLE:
             break;
         case IBRT_CONN_A2DP_OPEN:
+            ntt_mobile_acl_role_diag("A2DP_OPEN", addr, state->device_id, 0);
             if(bts_bt_if_is_dev_link_connected(addr))
             {
                 app_bt_get_remote_device_name(addr);
@@ -1128,6 +1174,7 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
             }
             break;
         case IBRT_CONN_A2DP_CODEC_CONFIGURED:
+            ntt_mobile_acl_role_diag("A2DP_CODEC_CONFIGURED", addr, state->device_id, 0);
             EARBUDS_TRACE(0,
                 "[NTT_MOBILE_INFO] A2DP codec configured, role=%d tws=%d mobile=%d",
                 app_ibrt_if_get_ui_role(),
@@ -1148,6 +1195,7 @@ void app_ibrt_customif_a2dp_callback(const bt_bdaddr_t* addr, ibrt_conn_a2dp_sta
             EARBUDS_TRACE(0,"custom_ui delay report support %d", state->delay_report_support);
             break;
         case IBRT_CONN_A2DP_STREAMING:
+            ntt_mobile_acl_role_diag("A2DP_START", addr, state->device_id, 0);
             EARBUDS_TRACE(0,"[NTT_AFH] A2DP STREAMING, IBRT=%d, ASSESS=ON",bts_ibrt_if_is_ibrt_link_connected(addr));
 
             bt_drv_reg_op_afh_assess_en(true);
@@ -1866,6 +1914,7 @@ void app_ibrt_customif_on_mobile_acl_state_changed(const bt_bdaddr_t *addr, ibrt
             break;
         case IBRT_CONN_ACL_CONNECTED:
         {
+            ntt_mobile_acl_role_diag("ACL_CONNECTED", addr, state->device_id, reason_code);
         #ifdef BT_DIP_SUPPORT
             uint16_t mobile_conhandle = bts_bt_if_get_dev_acl_handle(addr);
             if(mobile_conhandle != 0 && mobile_conhandle != BT_INVALID_CONN_HANDLE)
@@ -1894,6 +1943,7 @@ void app_ibrt_customif_on_mobile_acl_state_changed(const bt_bdaddr_t *addr, ibrt
             break;
         case IBRT_CONN_ACL_PROFILES_CONNECTED:
         {
+            ntt_mobile_acl_role_diag("PROFILES_CONNECTED", addr, state->device_id, reason_code);
             EARBUDS_TRACE(0,"[NTT_USER_SYNC] app_ibrt_customif_on_mobile_acl_state_changed IBRT_CONN_ACL_PROFILES_CONNECTED dev=%d",state->device_id);
 
         #ifdef IBRT
@@ -1928,6 +1978,7 @@ void app_ibrt_customif_on_mobile_acl_state_changed(const bt_bdaddr_t *addr, ibrt
         }
         break;
         case IBRT_CONN_ACL_AUTH_COMPLETE:
+            ntt_mobile_acl_role_diag("AUTH_COMPLETE", addr, state->device_id, reason_code);
             EARBUDS_TRACE(0, "[NTT_USER_SYNC] app_ibrt_customif_on_mobile_acl_state_changed IBRT_CONN_ACL_AUTH_COMPLETE ");
 #ifdef IBRT
             if (!app_ibrt_middleware_is_ui_slave())
@@ -2054,6 +2105,7 @@ void app_ibrt_customif_on_ibrt_state_changed(const bt_bdaddr_t *addr, ibrt_conne
             break;
         case IBRT_CONN_IBRT_CONNECTED:
         {
+            ntt_mobile_acl_role_diag("IBRT_CONNECTED", addr, state->device_id, reason_code);
             if (app_battery_is_measurement_valid())
             {
                 uint8_t percent = app_battery_get_precise_percent();
