@@ -4014,6 +4014,53 @@ static void ntt_test4b_send(uint8_t op)
     REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 SYNC_TX op=%u ticket=%u", op, s_ntt_4b_token);
 }
 
+// Fix3: an explicit new-master handover event is valid only for the
+// same mobile address and direct ACL handle; disconnect/swap invalidates it.
+static bool s_ntt_4b_handover_valid = false;
+static bt_bdaddr_t s_ntt_4b_handover_addr = {0};
+static uint16_t s_ntt_4b_handover_handle = BT_INVALID_CONN_HANDLE;
+static uint32_t s_ntt_4b_handover_tick = 0;
+
+static void ntt_test4b_handover_bt(uint32_t lo, uint32_t hi)
+{
+    s_ntt_4b_handover_valid = false;
+    s_ntt_4b_handover_handle = BT_INVALID_CONN_HANDLE;
+    if (!(hi & 0x10000U))
+    {
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 HANDOVER_CLEAR");
+        return;
+    }
+    bt_bdaddr_t addr = {0};
+    memcpy(addr.address, &lo, 4);
+    memcpy(addr.address + 4, &hi, 2);
+    if (!bts_tws_if_is_tws_link_connected() ||
+        !bts_bt_if_is_dev_link_connected(&addr))
+    {
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 HANDOVER_NO_DIRECT_ACL");
+        return;
+    }
+    const uint16_t handle = bts_bt_if_get_dev_acl_handle(&addr);
+    if (handle == 0 || handle == BT_INVALID_CONN_HANDLE) return;
+    s_ntt_4b_handover_addr = addr;
+    s_ntt_4b_handover_handle = handle;
+    s_ntt_4b_handover_tick = hal_sys_timer_get();
+    s_ntt_4b_handover_valid = true;
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 HANDOVER_COMPLETE hdl=0x%04x", handle);
+}
+
+extern "C" void ntt_test4b_handover_event(const bt_bdaddr_t *addr, bool complete)
+{
+    uint32_t lo = 0, hi = 0;
+    if (complete && addr)
+    {
+        memcpy(&lo, addr->address, 4);
+        memcpy(&hi, addr->address + 4, 2);
+        hi |= 0x10000U;
+    }
+    app_bt_start_custom_function_in_bt_thread(lo, hi,
+        (uint32_t)(uintptr_t)ntt_test4b_handover_bt);
+}
+
 static bool ntt_test4b_matches(const struct BT_DEVICE_T *d)
 {
     return d != NULL && memcmp(d->remote.address, s_ntt_4b_addr.address, 6) == 0;
@@ -4072,7 +4119,23 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
     bool tws = bts_tws_if_is_tws_link_connected();
     bool idle_audio = app_bt_audio_count_streaming_a2dp() == 0 &&
         app_bt_audio_count_connected_sco() == 0 && app_bt_get_call_state() == CALL_STATE_IDLE;
-    bool ibrt = valid_acl && bts_ibrt_if_is_ibrt_link_connected(&d->remote);
+    const bool ibrt_link = valid_acl && bts_ibrt_if_is_ibrt_link_connected(&d->remote);
+    const bool ibrt_sm = valid_acl && bts_ibrt_conn_is_ibrt_connected(&d->remote);
+    const uint16_t ibrt_handle = valid_acl ?
+        bts_ibrt_if_get_dev_ibrt_handle(&d->remote) : BT_INVALID_CONN_HANDLE;
+    if (s_ntt_4b_handover_valid &&
+        (!tws || switching ||
+         !bts_bt_if_is_dev_link_connected(&s_ntt_4b_handover_addr) ||
+         bts_bt_if_get_dev_acl_handle(&s_ntt_4b_handover_addr) != s_ntt_4b_handover_handle ||
+         TICKS_TO_MS(hal_sys_timer_get() - s_ntt_4b_handover_tick) >= 90000))
+        s_ntt_4b_handover_valid = false;
+    const bool handover = valid_acl && master && s_ntt_4b_handover_valid &&
+        handle == s_ntt_4b_handover_handle &&
+        memcmp(d->remote.address, s_ntt_4b_handover_addr.address, 6) == 0;
+    const bool ibrt = ibrt_link || ibrt_sm || handover;
+    const bool profile_if = valid_acl && bts_ibrt_if_is_profile_exchanged(&d->remote);
+    const bool profile_sm = valid_acl && bts_ibrt_conn_is_profile_exchanged(&d->remote);
+    const bool exchanged = profile_if || profile_sm;
     bool profiles = d && d->hf_conn_flag && d->avrcp_conn_flag;
     if (s_ntt_4b_phase == NTT_4B_WAIT_READY)
     {
@@ -4083,13 +4146,28 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
         }
         if (s_ntt_4b_origin && !s_ntt_4b_claim_pending && (s_ntt_4b_ticks % 4) == 1)
             ntt_test4b_send(NTT_4B_ARM_MSG);
+        const bool a2dp = d && d->a2dp_conn_flag;
+        const bool busy = d && (d->a2dp_disc_on_process || d->ibrt_disc_a2dp_profile_only);
+        const bool reconnect_idle = d && d->profile_mgr.reconnect_mode == bt_profile_reconnect_null;
+        const int initiator = valid_acl && a2dp ?
+            (int)btif_a2dp_is_profile_initiator(&d->remote) : -1;
         bool ready = valid_acl && master && tws && ibrt && profiles && !switching &&
-            d->a2dp_conn_flag && !d->a2dp_disc_on_process && !d->ibrt_disc_a2dp_profile_only &&
-            d->profile_mgr.reconnect_mode == bt_profile_reconnect_null &&
-            bts_ibrt_if_is_profile_exchanged(&d->remote) && idle_audio;
+            a2dp && !busy && reconnect_idle && exchanged && idle_audio;
         if ((s_ntt_4b_ticks % 4) == 1)
-            REL_TRACE(0, "[NTT_A2DP_NORM] WAIT_READY dev=%u acl=%d master=%d tws=%d ibrt=%d hf_av=%d idle=%d switch=%d ready=%d",
-                dev, valid_acl, master, tws, ibrt, profiles, idle_audio, switching, ready);
+        {
+            REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 READY_CHECK dev=%u acl=%d master=%d tws=%d ib_link=%d ib_sm=%d handover=%d ib_hdl=0x%04x",
+                dev, valid_acl, master, tws, ibrt_link, ibrt_sm, handover, ibrt_handle);
+            REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 PROFILE_CHECK hf=%d avrcp=%d a2dp=%d busy=%d reconn_idle=%d exchange_if=%d exchange_sm=%d",
+                d ? d->hf_conn_flag : 0, d ? d->avrcp_conn_flag : 0, a2dp, busy, reconnect_idle, profile_if, profile_sm);
+            REL_TRACE(0, "[NTT_A2DP_NORM] WAIT_READY dev=%u idle=%d switch=%d initiator=%d codec=%d hdl=0x%04x ready=%d",
+                dev, idle_audio, switching, initiator, d ? (int)d->codec_type : -1, handle, ready);
+        }
+        if (s_ntt_4b_claim_pending &&
+            (dev != s_ntt_4b_dev || handle != s_ntt_4b_handle))
+        {
+            ntt_test4b_finish("CLAIM_ACL_CHANGED");
+            return;
+        }
         if (s_ntt_4b_claim_pending && !ready)
         {
             // After a claim has been sent, do not allow a second owner to close.
@@ -4149,6 +4227,9 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
     {
         bool closed = !d->a2dp_conn_flag && !d->a2dp_disc_on_process;
         bool timed_out = s_ntt_4b_ticks >= 20;
+        if ((s_ntt_4b_ticks % 4) == 1)
+            REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 CLOSE_CHECK closed=%d disc=%d ib_link=%d ib_sm=%d handover=%d idle=%d switch=%d",
+                closed, s_ntt_4b_saw_disc, ibrt_link, ibrt_sm, handover, idle_audio, switching);
         if (closed && (s_ntt_4b_saw_disc || timed_out) && !switching && ibrt && idle_audio)
         {
             s_ntt_4b_recovery = !s_ntt_4b_saw_disc || s_ntt_4b_profiles_lost;
@@ -4280,7 +4361,7 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
         ntt_test4b_finish("TIMER_START_FAIL");
         return;
     }
-    REL_TRACE(0, "[NTT_A2DP_NORM] FIX1 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX3 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
         s_ntt_4b_origin ? "LOCAL" : "PEER", s_ntt_4b_token);
     if (s_ntt_4b_origin) ntt_test4b_send(NTT_4B_ARM_MSG);
 }
