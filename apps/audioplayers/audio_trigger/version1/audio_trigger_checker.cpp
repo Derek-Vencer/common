@@ -37,6 +37,9 @@ static void app_bt_stream_trigger_timeout_cb(void const *n)
         AUDIOPLAYERS_TRACE(0,"[STRM_TRIG][CHK]-->A2DP_SBC\n");
 #if defined(IBRT)
         bts_tws_if_request_modify_tws_bandwidth(TWS_TIMING_CONTROL_USER_FAST_COMMUNICATION, false);
+#if !defined(BQB_PTS_TEST)
+        AUDIOPLAYERS_TRACE(0, "[NTT_RETRIGGER] src=TRIGGER_CHECK reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_TRIGGER_FAIL), __func__, (unsigned)__LINE__);
+#endif
         app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_TRIGGER_FAIL);
 #else
         app_audio_sendrequest_param(APP_BT_STREAM_A2DP_SBC, (uint8_t)APP_BT_SETTING_RESTART, 0, 0);
