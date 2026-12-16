@@ -4147,6 +4147,12 @@ static void ntt_handover_diag_event_bt(uint32_t phase, uint32_t role)
         case 7:
             ntt_handover_diag_snapshot("A2DP_START_BASELINE", role);
             break;
+        case 8:
+            // Test4A: elapsed milliseconds, not an IBRT event role.
+            DEBUG_INFO(0, "[NTT_TEST4A_AFH] SAMPLE t=%u ms tws_bb=%d ui_role=%d",
+                       role, bts_tws_if_get_local_tws_role(), app_ibrt_if_get_ui_role());
+            ntt_handover_diag_snapshot("AFH_PERIODIC", 0xff);
+            break;
         default:
             break;
     }
@@ -5392,6 +5398,35 @@ WEAK void nv_record_execute_async_flush(void)
 
 /////There is a device connected, so stop PAIR_TIMER and POWEROFF_TIMER of earphone.
 btif_handler app_bt_handler;
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+/* Test4A: observe actual ACL events without modifying policy or roles.
+ * sdk_initiator is the stack's raw initiator flag; IND/CNF are also logged.
+ */
+static void ntt_test4a_acl_event(const char *event, const bt_bdaddr_t *addr,
+                                 btif_remote_device_t *rdev, uint16_t handle,
+                                 uint8_t role, uint8_t reason)
+{
+    static uint32_t seq = 0;
+    const char *kind = "UNKNOWN";
+    if (addr != NULL)
+    {
+        const auto type = app_tws_ibrt_get_link_type_by_addr((bt_bdaddr_t *)addr);
+        kind = type == TWS_LINK ? "TWS" : type == MOBILE_LINK ? "MOBILE" : "OTHER";
+    }
+    int initiator = rdev ? (int)btif_me_get_remote_device_initiator(rdev) : -1;
+    int current = rdev ? (int)btif_me_get_current_role(rdev) : -1;
+    DEBUG_INFO(0, "[NTT_TEST4A_ACL] seq=%u %s link=%s hdl=0x%04x event_role=%u current=%d sdk_initiator=%d reason=0x%02x ui_role=%d",
+               ++seq, event, kind, handle, role, current, initiator, reason,
+               app_ibrt_if_get_ui_role());
+    if (addr != NULL)
+    {
+        DEBUG_INFO(0, "[NTT_TEST4A_ADDR] seq=%u addr=%02x:%02x:%02x:%02x:%02x:%02x",
+                   seq, addr->address[0], addr->address[1], addr->address[2],
+                   addr->address[3], addr->address[4], addr->address[5]);
+    }
+}
+#endif
+
 void app_bt_global_handle(const btif_event_t *Event)
 {
     POSSIBLY_UNUSED uint8_t active_cons;
@@ -5580,6 +5615,16 @@ void app_bt_global_handle(const btif_event_t *Event)
 
             app_bt_device_report_acl_connected(error_code, btm_conn);
 
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            if (BTIF_BEC_NO_ERROR == error_code)
+            {
+                ntt_test4a_acl_event(etype == BTIF_BTEVENT_LINK_CONNECT_IND ?
+                    "CONNECT_IND" : "CONNECT_CNF",
+                    btif_me_get_callback_event_address(Event), btm_conn, conn_handle,
+                    btif_me_get_callback_event_rem_dev_role(Event), error_code);
+            }
+#endif
+
             if (BTIF_BEC_NO_ERROR == error_code)
             {
                 DEBUG_INFO(1,"MEC(pendCons) is %d", btif_me_get_pendCons());
@@ -5682,6 +5727,12 @@ void app_bt_global_handle(const btif_event_t *Event)
         case BTIF_BTEVENT_ROLE_CHANGE:
             DEBUG_INFO(3,"[BTEVENT] ROLE_CHANGE eType:0x%x errCode:0x%x newRole:%d activeCons:%d", etype,
                   error_code, btif_me_get_callback_event_role_change_new_role(Event), active_cons);
+#if defined(IBRT) && defined(IBRT_UI) && !defined(BQB_PTS_TEST)
+            ntt_test4a_acl_event("ROLE_CHANGE",
+                btif_me_get_callback_event_address(Event),
+                btif_me_get_callback_event_role_change_rem_dev(Event), conn_handle,
+                btif_me_get_callback_event_role_change_new_role(Event), error_code);
+#endif
             break;
         case BTIF_BTEVENT_MODE_CHANGE:
             DEBUG_INFO(4,"[BTEVENT] MODE_CHANGE evt:%d errCode:0x%0x curMode=0x%0x, interval=%d ",etype,
