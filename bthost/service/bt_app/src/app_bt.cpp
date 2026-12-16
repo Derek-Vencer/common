@@ -3991,6 +3991,20 @@ static bool s_ntt_4b_stream_open = false;
 static uint32_t s_ntt_4b_phase_tick = 0;
 static uint32_t s_ntt_4b_closed_tick = 0;
 static bool s_ntt_4b_closed_seen = false;
+// Fix5: event-driven BT mail, bounded retries only after observed termination.
+static bool s_ntt_4b_event_queued = false;
+static uint32_t s_ntt_4b_event_post_tick = 0;
+static uint8_t s_ntt_4b_attempts = 0;
+static bool s_ntt_4b_attempt_activity = false;
+static bool s_ntt_4b_attempt_failed = false;
+static bool s_ntt_4b_signal_timeout_reported = false;
+static bool s_ntt_4b_media_timeout_reported = false;
+static bool s_ntt_4b_profile_wait_logged = false;
+static uint32_t s_ntt_4b_failure_tick = 0;
+static uint32_t s_ntt_4b_signal_tick = 0;
+static uint32_t s_ntt_4b_open_tick = 0;
+static bool s_ntt_4b_hf_lost = false;
+static bool s_ntt_4b_avrcp_lost = false;
 static bool s_ntt_4b_recovery = false;
 static bool s_ntt_4b_profiles_lost = false;
 static bool s_ntt_4b_owns_only_flag = false;
@@ -4104,9 +4118,27 @@ static void ntt_test4b_finish(const char *reason)
     REL_TRACE(0, "[NTT_A2DP_NORM] END %s dev=%u hdl=0x%04x disc=%d conn=%d recovery=%d profiles_lost=%d",
         reason, s_ntt_4b_dev, s_ntt_4b_handle, s_ntt_4b_saw_disc,
         s_ntt_4b_saw_conn, s_ntt_4b_recovery, s_ntt_4b_profiles_lost);
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 RESULT attempts=%u hf_lost=%d avrcp_lost=%d signal=%d real_open=%d",
+        s_ntt_4b_attempts, s_ntt_4b_hf_lost, s_ntt_4b_avrcp_lost,
+        s_ntt_4b_saw_conn, s_ntt_4b_stream_open);
     s_ntt_4b_phase = NTT_4B_IDLE;
+    s_ntt_4b_event_queued = false;
     s_ntt_4b_owns_only_flag = false;
     if (s_ntt_4b_timer) osTimerStop(s_ntt_4b_timer);
+}
+
+static void ntt_test4b_tick_bt(uint32_t generation, uint32_t event_wakeup);
+
+static void ntt_test4b_post_event(void)
+{
+    if (s_ntt_4b_event_queued) return;
+    s_ntt_4b_event_queued = true;
+    s_ntt_4b_event_post_tick = hal_sys_timer_get();
+    // The BES API always enqueues a BT mail, even on the BT thread.
+    // Do not re-enter the A2DP stack from its callback.
+    app_bt_start_custom_function_in_bt_thread(s_ntt_4b_generation, 1,
+        (uint32_t)(uintptr_t)ntt_test4b_tick_bt);
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 EVENT_POST phase=%u", s_ntt_4b_phase);
 }
 
 extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event)
@@ -4115,30 +4147,89 @@ extern "C" void ntt_test4b_avdtp_event(uint8_t dev, uint8_t event)
         return;
     if (dev != s_ntt_4b_dev || dev >= BT_DEVICE_NUM ||
         !ntt_test4b_matches(app_bt_get_device(dev))) return;
+    struct BT_DEVICE_T *d = app_bt_get_device(dev);
+    if (!bts_bt_if_is_dev_link_connected(&d->remote) ||
+        bts_bt_if_get_dev_acl_handle(&d->remote) != s_ntt_4b_handle) return;
+    const uint32_t now = hal_sys_timer_get();
     if (event == BTIF_A2DP_EVENT_AVDTP_DISCONNECT && s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
         s_ntt_4b_saw_disc = true;
     if (event == BTIF_A2DP_EVENT_AVDTP_CONNECT)
-        s_ntt_4b_saw_conn = true;
-    if (event == BTIF_A2DP_EVENT_STREAM_CLOSED && s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
     {
-        s_ntt_4b_stream_closed = true;
-        if (!s_ntt_4b_closed_seen)
+        if (!s_ntt_4b_saw_conn) s_ntt_4b_signal_tick = now;
+        s_ntt_4b_saw_conn = true;
+        s_ntt_4b_attempt_activity = true;
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 SIGNAL_CONNECTED dev=%u", dev);
+    }
+    if (event == BTIF_A2DP_EVENT_STREAM_CLOSED)
+    {
+        // The app_a2dp hook only reports this after SDK-disconnected and cleanup.
+        if (s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
         {
-            s_ntt_4b_closed_seen = true;
-            s_ntt_4b_closed_tick = hal_sys_timer_get();
+            s_ntt_4b_stream_closed = true;
+            if (!s_ntt_4b_closed_seen)
+            {
+                s_ntt_4b_closed_seen = true;
+                s_ntt_4b_closed_tick = now;
+            }
+            REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 FULL_CLOSE dev=%u", dev);
         }
-        REL_TRACE(0, "[NTT_A2DP_NORM] FIX4 FULL_STREAM_CLOSED dev=%u", dev);
+        else
+        {
+            // No blind retry on a timeout or duplicate close from the original session.
+            // Require evidence that this reopen attempt actually started.
+            if (s_ntt_4b_attempt_activity && !s_ntt_4b_attempt_failed)
+            {
+                s_ntt_4b_attempt_failed = true;
+                s_ntt_4b_failure_tick = now;
+                REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 ATTEMPT_TERMINATED attempt=%u", s_ntt_4b_attempts);
+            }
+            s_ntt_4b_stream_open = false;
+        }
     }
     if (event == BTIF_A2DP_EVENT_STREAM_OPEN)
+    {
+        if (!s_ntt_4b_stream_open) s_ntt_4b_open_tick = now;
         s_ntt_4b_stream_open = true;
+        s_ntt_4b_attempt_activity = true;
+        s_ntt_4b_attempt_failed = false;
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 MEDIA_OPEN dev=%u", dev);
+    }
     REL_TRACE(0, "[NTT_A2DP_NORM] AVDTP_EVENT dev=%u evt=%u phase=%u", dev, event, s_ntt_4b_phase);
+    ntt_test4b_post_event();
 }
 
-static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
+static void ntt_test4b_submit_open(uint8_t dev, uint16_t handle, struct BT_DEVICE_T *d)
 {
-    (void)unused;
+    const uint32_t now = hal_sys_timer_get();
+    ++s_ntt_4b_attempts;
+    s_ntt_4b_phase = NTT_4B_WAIT_OPEN;
+    s_ntt_4b_ticks = 0;
+    s_ntt_4b_phase_tick = now;
+    s_ntt_4b_saw_conn = false;
+    s_ntt_4b_stream_open = false;
+    s_ntt_4b_attempt_activity = false;
+    s_ntt_4b_attempt_failed = false;
+    s_ntt_4b_signal_timeout_reported = false;
+    s_ntt_4b_media_timeout_reported = false;
+    s_ntt_4b_profile_wait_logged = false;
+    s_ntt_4b_signal_tick = 0;
+    s_ntt_4b_open_tick = 0;
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 OPEN_AS_SINK dev=%u hdl=0x%04x attempt=%u close_to_req_ms=%u hf=%u avrcp=%u",
+        dev, handle, s_ntt_4b_attempts, TICKS_TO_MS(now - s_ntt_4b_closed_tick),
+        d->hf_conn_flag, d->avrcp_conn_flag);
+    app_ibrt_if_connect_a2dp_profile(dev);
+}
+
+static void ntt_test4b_tick_bt(uint32_t generation, uint32_t event_wakeup)
+{
     if (generation != s_ntt_4b_generation || s_ntt_4b_phase == NTT_4B_IDLE) return;
-    ++s_ntt_4b_ticks;
+    if (event_wakeup)
+    {
+        s_ntt_4b_event_queued = false;
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 EVENT_EXEC phase=%u queue_ms=%u",
+            s_ntt_4b_phase, TICKS_TO_MS(hal_sys_timer_get() - s_ntt_4b_event_post_tick));
+    }
+    else ++s_ntt_4b_ticks;
     struct BT_DEVICE_T *d = NULL;
     uint8_t dev = 0xff;
     for (uint8_t i = 0; i < BT_DEVICE_NUM; ++i)
@@ -4273,6 +4364,8 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
         return;
     }
     if (!profiles) s_ntt_4b_profiles_lost = true;
+    if (!d->hf_conn_flag) s_ntt_4b_hf_lost = true;
+    if (!d->avrcp_conn_flag) s_ntt_4b_avrcp_lost = true;
     if (s_ntt_4b_phase == NTT_4B_WAIT_CLOSE)
     {
         const uint32_t now = hal_sys_timer_get();
@@ -4301,38 +4394,83 @@ static void ntt_test4b_tick_bt(uint32_t generation, uint32_t unused)
             // The disconnect predicate is authoritative; no 10s event timeout.
             // Keep HFP/AVRCP loss separate from the direction test.
             s_ntt_4b_recovery = !(s_ntt_4b_saw_disc || s_ntt_4b_stream_closed);
-            s_ntt_4b_phase = NTT_4B_WAIT_OPEN;
-            s_ntt_4b_ticks = 0;
-            s_ntt_4b_phase_tick = now;
-            s_ntt_4b_saw_conn = false;
-            s_ntt_4b_stream_open = false;
-            REL_TRACE(0, "[NTT_A2DP_NORM] FIX4 OPEN_AS_SINK dev=%u hdl=0x%04x close_to_req_ms=%u evt_disc=%d evt_close=%d hf=%u avrcp=%u",
-                dev, handle, TICKS_TO_MS(now - s_ntt_4b_closed_tick),
-                s_ntt_4b_saw_disc, s_ntt_4b_stream_closed, d->hf_conn_flag, d->avrcp_conn_flag);
-            app_ibrt_if_connect_a2dp_profile(dev);
+            ntt_test4b_submit_open(dev, handle, d);
             return;
         }
         if (elapsed_ms >= 10000 && !closed) { ntt_test4b_finish("CLOSE_TIMEOUT"); return; }
         if (elapsed_ms >= 20000) ntt_test4b_finish("REOPEN_NOT_SAFE");
         return;
     }
-    if (d->a2dp_conn_flag && !d->a2dp_disc_on_process)
+    // WAIT_OPEN: verify real media OPEN, then wait for normal SDK profile recovery.
+    const uint32_t now = hal_sys_timer_get();
+    const uint32_t elapsed_ms = TICKS_TO_MS(now - s_ntt_4b_phase_tick);
+    const bool sdk_closed = d->a2dp_connected_stream &&
+        btif_a2dp_is_disconnected(d->a2dp_connected_stream);
+    if (d->a2dp_connected_stream && !sdk_closed)
+        s_ntt_4b_attempt_activity = true;
+    if (d->a2dp_conn_flag && !d->a2dp_disc_on_process && s_ntt_4b_stream_open)
     {
-        bool initiator = btif_a2dp_is_profile_initiator(&d->remote);
-        REL_TRACE(0, "[NTT_A2DP_NORM] VERIFY dev=%u hdl=0x%04x initiator=%d codec=%u hf=%u avrcp=%u",
-            dev, handle, initiator, d->codec_type, d->hf_conn_flag, d->avrcp_conn_flag);
-        ntt_test4b_role_diag("AFTER_OPEN", dev, handle);
+        const bool initiator = btif_a2dp_is_profile_initiator(&d->remote);
         const bool direction_ok = initiator && s_ntt_4b_closed_seen &&
-            (s_ntt_4b_saw_conn || s_ntt_4b_stream_open) &&
             d->codec_type == BT_A2DP_CODEC_TYPE_MPEG2_4_AAC;
-        ntt_test4b_finish(direction_ok ?
-            (s_ntt_4b_profiles_lost ? "INITIATOR_PASS_PROFILE_LOSS" :
-             (s_ntt_4b_recovery ? "INITIATOR_PASS_POLL_ONLY" : "PASS_LOCAL")) :
-            "REOPENED_NOT_VERIFIED");
+        if (!profiles && TICKS_TO_MS(now - s_ntt_4b_open_tick) < 5000)
+        {
+            if (!s_ntt_4b_profile_wait_logged)
+            {
+                s_ntt_4b_profile_wait_logged = true;
+                REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 WAIT_PROFILE_READY hf=%u avrcp=%u",
+                    d->hf_conn_flag, d->avrcp_conn_flag);
+            }
+            return;
+        }
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 VERIFY dev=%u hdl=0x%04x initiator=%d codec=%u hf=%u avrcp=%u signal=%d",
+            dev, handle, initiator, d->codec_type, d->hf_conn_flag, d->avrcp_conn_flag, s_ntt_4b_saw_conn);
+        ntt_test4b_role_diag("AFTER_OPEN", dev, handle);
+        if (!direction_ok)
+            ntt_test4b_finish("REMOTE_OR_OTHER_CODEC_OPEN");
+        else if (!profiles)
+            ntt_test4b_finish("INITIATOR_PASS_PROFILE_NOT_READY");
+        else if (s_ntt_4b_profiles_lost)
+            ntt_test4b_finish("INITIATOR_PASS_PROFILE_RECOVERED");
+        else if (s_ntt_4b_recovery)
+            ntt_test4b_finish("INITIATOR_PASS_POLL_ONLY");
+        else
+            ntt_test4b_finish("PASS_LOCAL");
         return;
     }
-    if (TICKS_TO_MS(hal_sys_timer_get() - s_ntt_4b_phase_tick) >= 15000)
-        ntt_test4b_finish("OPEN_TIMEOUT");
+    if (s_ntt_4b_attempt_failed && sdk_closed && !d->a2dp_conn_flag &&
+        !d->a2dp_disc_on_process && !d->ibrt_disc_a2dp_profile_only &&
+        TICKS_TO_MS(now - s_ntt_4b_failure_tick) >= 200)
+    {
+        if (s_ntt_4b_attempts >= 3)
+        {
+            ntt_test4b_finish("RETRY_LIMIT_SDK_RECOVERY");
+            return;
+        }
+        if (!switching && ibrt && idle_audio && exchanged &&
+            d->profile_mgr.reconnect_mode == bt_profile_reconnect_null &&
+            !app_bt_is_in_connecting_profiles_state())
+        {
+            REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 RETRY next=%u", s_ntt_4b_attempts + 1);
+            ntt_test4b_submit_open(dev, handle, d);
+            return;
+        }
+    }
+    if (!s_ntt_4b_saw_conn && !s_ntt_4b_signal_timeout_reported && elapsed_ms >= 3000)
+    {
+        s_ntt_4b_signal_timeout_reported = true;
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 SIGNAL_TIMEOUT pending_unknown=1 attempt=%u", s_ntt_4b_attempts);
+    }
+    if (s_ntt_4b_saw_conn && !s_ntt_4b_media_timeout_reported &&
+        TICKS_TO_MS(now - s_ntt_4b_signal_tick) >= 5000)
+    {
+        s_ntt_4b_media_timeout_reported = true;
+        REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 MEDIA_TIMEOUT pending_unknown=1 attempt=%u", s_ntt_4b_attempts);
+    }
+    // The public connect API is void; a timeout is not a confirmed cancellation.
+    // Never issue a second request while the previous attempt may still be pending.
+    if (elapsed_ms >= 15000)
+        ntt_test4b_finish("OPEN_TIMEOUT_SDK_RECOVERY");
 }
 
 static void ntt_test4b_timer_cb(void const *arg)
@@ -4424,6 +4562,19 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
     s_ntt_4b_stream_closed = false;
     s_ntt_4b_stream_open = false;
     s_ntt_4b_closed_seen = false;
+    s_ntt_4b_event_queued = false;
+    s_ntt_4b_event_post_tick = 0;
+    s_ntt_4b_attempts = 0;
+    s_ntt_4b_attempt_activity = false;
+    s_ntt_4b_attempt_failed = false;
+    s_ntt_4b_signal_timeout_reported = false;
+    s_ntt_4b_media_timeout_reported = false;
+    s_ntt_4b_profile_wait_logged = false;
+    s_ntt_4b_failure_tick = 0;
+    s_ntt_4b_signal_tick = 0;
+    s_ntt_4b_open_tick = 0;
+    s_ntt_4b_hf_lost = false;
+    s_ntt_4b_avrcp_lost = false;
     s_ntt_4b_closed_tick = 0;
     s_ntt_4b_phase_tick = 0;
     s_ntt_4b_recovery = false;
@@ -4442,7 +4593,7 @@ static void ntt_test4b_arm_bt(uint32_t lo, uint32_t hi)
         ntt_test4b_finish("TIMER_START_FAIL");
         return;
     }
-    REL_TRACE(0, "[NTT_A2DP_NORM] FIX4 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
+    REL_TRACE(0, "[NTT_A2DP_NORM] FIX5 ARM source=%s ticket=%u wait_ready_ms=60000 stable_ms=2000",
         s_ntt_4b_origin ? "LOCAL" : "PEER", s_ntt_4b_token);
     if (s_ntt_4b_origin) ntt_test4b_send(NTT_4B_ARM_MSG);
 }
