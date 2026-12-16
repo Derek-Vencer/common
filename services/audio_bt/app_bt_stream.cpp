@@ -8487,6 +8487,9 @@ int app_bt_stream_restart(APP_AUDIO_STATUS* status)
                         if (bts_ibrt_if_is_profile_exchanged(&curr_device->remote)){
                             AUDIO_BT_TRACE(0,"[STRM_PLAYER][RESTART] force_audio_retrigger");
                             app_audio_manager_sendrequest(APP_BT_STREAM_MANAGER_START,BT_STREAM_MUSIC, device_id,MAX_RECORD_NUM);
+#if !defined(BQB_PTS_TEST)
+                            AUDIO_BT_TRACE(0, "[NTT_RETRIGGER] src=STREAM reason=%u func=%s line=%u", (unsigned)(RETRIGGER_BY_STREAM_RESTART), __func__, (unsigned)__LINE__);
+#endif
                             app_ibrt_if_force_audio_retrigger(RETRIGGER_BY_STREAM_RESTART);
                         }
                     }
