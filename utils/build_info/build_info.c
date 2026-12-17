@@ -33,7 +33,11 @@
 
 const char BUILD_INFO_LOCATION sys_build_info[] =
 #if defined(ROM_BUILD) || defined(PROGRAMMER)
-    __DATE__   " "   __TIME__ " " TO_STR(REVISION_INFO);
+    __DATE__   " "   __TIME__ " " TO_STR(REVISION_INFO)
+#if defined(PROGRAMMER) && defined(OTA_COPY_VERSION)
+    NEW_LINE_STR "OTA_COPY_VERSION=" TO_STR(OTA_COPY_VERSION) NEW_LINE_STR
+#endif
+    ;
 #else
     NEW_LINE_STR "CHIP=" TO_STR(CHIP)
 #ifdef CHIP_SUBTYPE
