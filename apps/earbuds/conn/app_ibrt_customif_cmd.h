@@ -21,12 +21,16 @@
 #include <stdint.h>
 
 
-#define DuAL_EARBUDS_VERSION   "0.9.50"
+#define DuAL_EARBUDS_VERSION   "1.0.0"
 
 #define NTT_FW_VER_MAJOR  (DuAL_EARBUDS_VERSION[0] - '0')
 #define NTT_FW_VER_MINOR  (DuAL_EARBUDS_VERSION[2] - '0')
-#define NTT_FW_VER_PATCH  (((DuAL_EARBUDS_VERSION[4] - '0') * 10) + \
-                           (DuAL_EARBUDS_VERSION[5] - '0'))
+
+#define NTT_FW_VER_PATCH  \
+    ((DuAL_EARBUDS_VERSION[5] == '\0') ? \
+     (DuAL_EARBUDS_VERSION[4] - '0') : \
+     (((DuAL_EARBUDS_VERSION[4] - '0') * 10) + \
+       (DuAL_EARBUDS_VERSION[5] - '0')))
 
 #define NTT_EARBUD_FW_VERSION_LEN         3
 #define NTT_DUAL_EARBUD_FW_VERSION_LEN    6
