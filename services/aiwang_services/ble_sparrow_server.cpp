@@ -2521,18 +2521,30 @@ void handleSetPeerBtAddress(const uint8_t *data, uint16_t len)
 	  bt_bdaddr_t peerAddress;
 	  bool ret = false;
 	  bt_local_addr = (uint8_t *)bt_get_local_address();
-	  if ( len >= 6 ) {
+      if (data && len >= 7 && bt_local_addr) {
 		  REL_TRACE_NOCRLF(0, "localAddress: ");
 		  DUMP8("%02X ", bt_local_addr, 6);
 		  REL_TRACE_NOCRLF(0, "setPeerAddress: ");
 		  DUMP8("%02X ", &data[1], 6);
-		  if ( memcmp(&data[1],bt_local_addr,6))
-		  //if(bt_local_addr[5] == data[5] && bt_local_addr[4] == data[4] && bt_local_addr[3] == data[3])
+          static const uint8_t empty[6] = {0};
+          static const uint8_t erased[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+          if (memcmp(&data[1], bt_local_addr, 6) &&
+              memcmp(&data[1], empty, 6) && memcmp(&data[1], erased, 6))
 		  {
 			  memcpy(&peerAddress.address[0], &data[1], 6);
 			  //app_tws_ibrt_update_info(IBRT_MASTER, &peerAddress);
 		      nv_record_update_ibrt_info(data[1]&0x01?IBRT_SLAVE:IBRT_MASTER, &peerAddress);
-			  ret = true;
+              struct nvrecord_env_t *env = NULL;
+              if (nv_record_env_get(&env) != 0 || !env ||
+                  memcmp(env->ibrt_mode.record.bdAddr.address, peerAddress.address, 6) != 0)
+              {
+                  TRACE(0, "[NTT_DTM_PAIR][FIX2] BLE peer NV verify failed");
+                  return;
+              }
+              nv_record_flash_flush();
+              TRACE(0, "[NTT_DTM_PAIR][FIX2] BLE peer NV verified and flushed -> reboot normal");
+              ntt_dut_speech_tx_1mic_ns_bypass_set(0);
+              ret = true;
 			  osDelay(200);
 			  (void)app_reset();
 		  }

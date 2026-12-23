@@ -1953,6 +1953,9 @@ extern "C" bool ntt_is_local_or_peer_bt_addr(const bt_bdaddr_t *addr)
 void app_ibrt_init(void)
 {
     bthost_cfg_t* bt_host_cfg = bt_host_get_cfg();
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+    bool ntt_boot_dtm = false;
+#endif
 
 #ifdef BT_BUILD_WITH_CUSTOMER_HOST
     return;
@@ -1968,6 +1971,11 @@ void app_ibrt_init(void)
         app_ibrt_search_ui_config_load(&config);
 #else
         app_ibrt_ui_v2_test_config_load(&config);
+#endif
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+        /* Read persistent NV before the runtime TWS/Freeman state can change addresses. */
+        extern int ntt_dtm_nv_peer_state(bool report);
+        ntt_boot_dtm = (ntt_dtm_nv_peer_state(true) == 0);
 #endif
         hal_trace_global_tag_register(app_ibrt_middleware_fill_debug_info);
         app_ibrt_internal_register_ibrt_cbs();
@@ -1998,7 +2006,12 @@ void app_ibrt_init(void)
 
         isAllowFollowingHandler = app_ibrt_internal_post_custom_reboot_handler();
 
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+        ntt_boot_dtm = ntt_boot_dtm && isAllowFollowingHandler;
+        if (isAllowFollowingHandler && !ntt_boot_dtm)
+#else
         if (isAllowFollowingHandler)
+#endif
         {
 #ifdef POWER_ON_OPEN_BOX_ENABLED
             app_ibrt_if_event_entry(APP_UI_EV_CASE_OPEN);
@@ -2247,6 +2260,14 @@ void app_ibrt_init(void)
 
 #if defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS)
     app_tws_ibrt_ui_cmd_init();
+#endif
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+    if (ntt_boot_dtm)
+    {
+        extern void ntt_dtm_boot_enter(void);
+        MAIN_TRACE(0, "[NTT_BOOT][FIX2] unbound NV peer -> DTM");
+        ntt_dtm_boot_enter();
+    }
 #endif
     wired_uart_get_battery_level();
 }

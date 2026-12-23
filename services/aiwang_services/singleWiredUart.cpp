@@ -939,9 +939,44 @@ extern "C" void ntt_dut_1wire_init(void)
     DBGPRINT("[DUT] 1-Wire RX Ready");
 }
 
-/* DTM-only recovery: allow the asynchronous Freeman transition to settle.
- * Never clear NV records or restart Freeman from this timer.
- * The NS bypass flag is the existing DTM lifetime gate.
+/* Real peer address validity is independent of the runtime Freeman/TWS role. */
+static bool ntt_dtm_peer_address_valid(const uint8_t *peer, const uint8_t *local)
+{
+    static const uint8_t empty[6] = {0};
+    static const uint8_t erased[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    return peer && local && memcmp(peer, empty, 6) &&
+           memcmp(peer, erased, 6) && memcmp(peer, local, 6);
+}
+
+/* -1: NV unavailable (do not automatically enable manufacturing mode).
+ *  0: unbound; 1: valid peer. Use factory local address, not shared TWS address.
+ */
+int ntt_dtm_nv_peer_state(bool report)
+{
+    struct nvrecord_env_t *env = NULL;
+    const uint8_t *local = factory_section_get_bt_address();
+    if (!local)
+        local = (const uint8_t *)bt_get_local_address();
+    if (nv_record_env_get(&env) != 0 || !env || !local)
+    {
+        DBGPRINT("[NTT_BOOT][FIX2] NV/local unavailable -> skip auto DTM");
+        return -1;
+    }
+    const uint8_t *peer = env->ibrt_mode.record.bdAddr.address;
+    bool valid = ntt_dtm_peer_address_valid(peer, local);
+    if (report)
+    {
+        DBGPRINT("[NTT_BOOT][FIX2] NV peer valid=%d", valid);
+        REL_TRACE_NOCRLF(0, "[NTT_BOOT][FIX2] local: ");
+        DUMP8("%02X ", local, 6);
+        REL_TRACE_NOCRLF(0, "[NTT_BOOT][FIX2] NV peer: ");
+        DUMP8("%02X ", peer, 6);
+    }
+    return valid ? 1 : 0;
+}
+
+/* DTM-only recovery: retain Fix1 watchdog for asynchronous Freeman transition
+ * and SDK pairing timeout. Never clear NV records from the timer.
  */
 static osTimerId s_ntt_dtm_pair_timer = NULL;
 static void ntt_dtm_pair_check(void const *arg)
@@ -959,9 +994,12 @@ static void ntt_dtm_pair_check(void const *arg)
         app_bt_ibrt_has_mobile_link_connected())
         return;
 
+    /* Keep the DTM unit awake and pairing after SDK timeout. */
+    app_bt_reset_delay_power_off();
     if (!app_ui_in_pairing_mode())
     {
         DBGPRINT("[NTT_DTM_PAIR] recover UI pairing");
+        ntt_manual_pairing_mode = true;
         enable_pair_status(1);
         set_pair_status(0);
         set_er_discover_connectable_status(1);
@@ -1001,6 +1039,7 @@ extern "C" void dtm_enter_pairing_mode(void)
 
     ntt_first_no_mobile_pair_mode = false;
     ntt_manual_pairing_mode = true;
+    ntt_user_manual_pairing_request = false;
 
     /*
      * Delete phone pairing records only.
@@ -1034,6 +1073,13 @@ extern "C" void dtm_enter_pairing_mode(void)
         app_ibrt_if_is_in_freeman_mode(),
         app_ui_in_pairing_mode(),
         get_er_discover_connectable_status());
+}
+
+void ntt_dtm_boot_enter(void)
+{
+    ntt_dut_speech_tx_1mic_ns_bypass_set(1);
+    DBGPRINT("[NTT_DTM_PAIR][FIX2] AUTO DTM, TX 1Mic NS -> BYPASS");
+    dtm_enter_pairing_mode();
 }
 
 extern "C" void ntt_mobile_pairing_mode_exit(bool pairing_success)
@@ -1133,13 +1179,25 @@ static void wired_uart_set_peer_address(uint8_t *data ,uint8_t len)
 		  DUMP8("%02X ", bt_local_addr, 6);
 		  REL_TRACE_NOCRLF(0, "setPeerAddress: ");
 		  DUMP8("%02X ", &data[0], 6);
-		  if ( memcmp(&data[0],bt_local_addr,6))
+          if (ntt_dtm_peer_address_valid(&data[0], bt_local_addr))
 		  if(bt_local_addr[5] == data[5] && bt_local_addr[4] == data[4] && bt_local_addr[3] == data[3])
 		  {
 			  DBGPRINT("%s ok", __func__);
 			  memcpy(&peerAddress.address[0], &data[0], 6);
 			  //app_tws_ibrt_update_info(IBRT_MASTER, &peerAddress);
-			  nv_record_update_ibrt_info(data[0]&0x01?IBRT_SLAVE:IBRT_MASTER, &peerAddress);
+              nv_record_update_ibrt_info(data[0]&0x01?IBRT_SLAVE:IBRT_MASTER, &peerAddress);
+              struct nvrecord_env_t *env = NULL;
+              if (nv_record_env_get(&env) != 0 || !env ||
+                  memcmp(env->ibrt_mode.record.bdAddr.address, peerAddress.address, 6) != 0)
+              {
+                  DBGPRINT("[NTT_DTM_PAIR][FIX2] peer NV verify failed, no ACK/reset");
+                  return;
+              }
+              nv_record_flash_flush();
+              DBGPRINT("[NTT_DTM_PAIR][FIX2] peer NV verified and flushed -> reboot normal");
+              if (s_ntt_dtm_pair_timer)
+                  osTimerStop(s_ntt_dtm_pair_timer);
+              ntt_dut_speech_tx_1mic_ns_bypass_set(0);
 			  wired_uart_send_cmd_ack_ok();
 			  osDelay(30);
 			  communication_stop();
@@ -2231,7 +2289,7 @@ static void wired_uart_communication_cmd_handle_process(uint8_t *uart_cmd_dat, u
 
     case CMD_SET_MAC:
         {
-        	if (operateLeftOrRight == isRightEarbuds)
+            if (uart_dat_len >= 12 && operateLeftOrRight == isRightEarbuds)
         	{
         		wired_uart_set_peer_address(&uart_cmd_dat[5], 6);
         	}
@@ -2449,7 +2507,11 @@ static void wired_uart_communication_cmd_handle_process(uint8_t *uart_cmd_dat, u
                 *
                 * 3. Retry at most once every 3 seconds.
                 */
-                if (!tws_connecting && !mobile_connected && !ntt_manual_pairing_mode && (tws_retry_diff_ms >= NTT_BOX_TWS_RECONNECT_INTERVAL_MS))
+                if (ntt_dut_speech_tx_1mic_ns_bypass_get() || ntt_dtm_nv_peer_state(false) == 0)
+                {
+                    DBGPRINT("[NTT_TWS][BOX][FIX2] skip retry: DTM/unbound");
+                }
+                else if (!tws_connecting && !mobile_connected && !ntt_manual_pairing_mode && (tws_retry_diff_ms >= NTT_BOX_TWS_RECONNECT_INTERVAL_MS))
                 {
                     ntt_last_box_tws_reconnect_tick = now;
                     DBGPRINT("[NTT_TWS][BOX] TWS disconnected -> start power-on TWS pairing");

@@ -282,6 +282,11 @@ extern "C" void ntt_pairing_case_new_open(void)
 }
 extern "C" void ntt_pairing_case_stop(void)
 {
+    if (ntt_dut_speech_tx_1mic_ns_bypass_get())
+    {
+        EARBUDS_TRACE(0, "[NTT_DTM_PAIR][FIX2] ignore OUT_CASE forced stop");
+        return;
+    }
     ntt_auto_pairing_led_set(false);
     g_ntt_pairing_case_blocked = true;
     g_ntt_pairing_open_seen = false;
@@ -455,7 +460,7 @@ extern "C" void ntt_pair_txpwr_boost_stop(void);
 
 void app_ibrt_customif_pairing_mode_entry()
 {
-    if (!ntt_pairing_case_can_start())
+    if (!ntt_dut_speech_tx_1mic_ns_bypass_get() && !ntt_pairing_case_can_start())
     {
         EARBUDS_TRACE(5,
             "[NTT_PAIR_CASE] reject UI entry local=%d peer=%d tws=%d open=%d blocked=%d",
