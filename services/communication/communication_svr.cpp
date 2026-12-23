@@ -535,7 +535,9 @@ static void communication_process(COMMUNICATION_MAIL* mail_p)
                 if (evt.status == osEventTimeout)
                 {
                     if (!ticket)
+                    {
                         ASSERT(0, "%s osEventTimeout", __func__);
+                    }
                     else
                     {
                         hal_uart_stop_dma_send(comm_uart);
