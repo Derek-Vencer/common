@@ -11,6 +11,7 @@ typedef void (*communication_receive_func_typedef)(uint8_t *buf, uint8_t len);
 void communication_init(void);
 int communication_receive_register_callback(communication_receive_func_typedef p);
 int communication_send_buf(uint8_t * buf, uint8_t len);
+int communication_send_buf_wait(uint8_t *buf, uint8_t len, uint32_t timeout_ms);
 
 void communication_enable_irq(void (* irq_cb)(enum HAL_GPIO_PIN_T pin));
 

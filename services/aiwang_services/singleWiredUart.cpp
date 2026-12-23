@@ -979,6 +979,8 @@ int ntt_dtm_nv_peer_state(bool report)
  * and SDK pairing timeout. Never clear NV records from the timer.
  */
 static osTimerId s_ntt_dtm_pair_timer = NULL;
+static uint8_t s_ntt_dtm_freeman_wait_checks = 0;
+static uint8_t s_ntt_dtm_freeman_retries = 0;
 static void ntt_dtm_pair_check(void const *arg)
 {
     (void)arg;
@@ -989,10 +991,22 @@ static void ntt_dtm_pair_check(void const *arg)
         return;
     }
 
-    if (!app_ibrt_if_is_in_freeman_mode() ||
-        bts_tws_if_is_tws_link_connected() ||
-        app_bt_ibrt_has_mobile_link_connected())
+    if (bts_tws_if_is_tws_link_connected() || app_bt_ibrt_has_mobile_link_connected())
         return;
+
+    if (!app_ibrt_if_is_in_freeman_mode())
+    {
+        if (!bts_tws_if_is_tws_link_connecting() &&
+            ++s_ntt_dtm_freeman_wait_checks >= 3 && s_ntt_dtm_freeman_retries < 3)
+        {
+            s_ntt_dtm_freeman_wait_checks = 0;
+            ++s_ntt_dtm_freeman_retries;
+            DBGPRINT("[NTT_DTM_PAIR][FIX3] retry Freeman=%d", s_ntt_dtm_freeman_retries);
+            app_ibrt_if_enter_freeman_pairing();
+        }
+        return;
+    }
+    s_ntt_dtm_freeman_wait_checks = 0;
 
     /* Keep the DTM unit awake and pairing after SDK timeout. */
     app_bt_reset_delay_power_off();
@@ -1051,6 +1065,8 @@ extern "C" void dtm_enter_pairing_mode(void)
      * Enter the official BES single-ear pairing mode.
      * The Freeman state machine handles the TWS transition.
      */
+    s_ntt_dtm_freeman_wait_checks = 0;
+    s_ntt_dtm_freeman_retries = 0;
     app_ibrt_if_enter_freeman_pairing();
     if (s_ntt_dtm_pair_timer == NULL)
         s_ntt_dtm_pair_timer = osTimerCreate(osTimer(NTT_DTM_PAIR_CHECK), osTimerPeriodic, NULL);
@@ -1168,43 +1184,83 @@ static void wired_uart_send_cmd_ack_ok(void)
    communication_send_buf(buff, 5);
 }
 
-static void wired_uart_set_peer_address(uint8_t *data ,uint8_t len)
+/* Do not reset on repeated binding requests for an already active NV peer.
+ * If the ACK failed after NV update, keep the pending restart until a retry succeeds.
+ */
+static bool s_ntt_peer_reboot_pending = false;
+
+static void wired_uart_set_peer_address(uint8_t *data, uint8_t len)
 {
-	DBGPRINT("%s.", __func__);
-	uint8_t *bt_local_addr = NULL;
-	bt_bdaddr_t peerAddress;
-	bt_local_addr = (uint8_t *)bt_get_local_address();
-	if ( len >= 6 ) {
-		  REL_TRACE_NOCRLF(0, "localAddress: ");
-		  DUMP8("%02X ", bt_local_addr, 6);
-		  REL_TRACE_NOCRLF(0, "setPeerAddress: ");
-		  DUMP8("%02X ", &data[0], 6);
-          if (ntt_dtm_peer_address_valid(&data[0], bt_local_addr))
-		  if(bt_local_addr[5] == data[5] && bt_local_addr[4] == data[4] && bt_local_addr[3] == data[3])
-		  {
-			  DBGPRINT("%s ok", __func__);
-			  memcpy(&peerAddress.address[0], &data[0], 6);
-			  //app_tws_ibrt_update_info(IBRT_MASTER, &peerAddress);
-              nv_record_update_ibrt_info(data[0]&0x01?IBRT_SLAVE:IBRT_MASTER, &peerAddress);
-              struct nvrecord_env_t *env = NULL;
-              if (nv_record_env_get(&env) != 0 || !env ||
-                  memcmp(env->ibrt_mode.record.bdAddr.address, peerAddress.address, 6) != 0)
-              {
-                  DBGPRINT("[NTT_DTM_PAIR][FIX2] peer NV verify failed, no ACK/reset");
-                  return;
-              }
-              nv_record_flash_flush();
-              DBGPRINT("[NTT_DTM_PAIR][FIX2] peer NV verified and flushed -> reboot normal");
-              if (s_ntt_dtm_pair_timer)
-                  osTimerStop(s_ntt_dtm_pair_timer);
-              ntt_dut_speech_tx_1mic_ns_bypass_set(0);
-			  wired_uart_send_cmd_ack_ok();
-			  osDelay(30);
-			  communication_stop();
-			  osDelay(30);
-			  (void)app_reset();
-		  }
-	}
+    const uint32_t start = hal_sys_timer_get();
+    const uint8_t *local = factory_section_get_bt_address();
+    if (!local)
+        local = (const uint8_t *)bt_get_local_address();
+
+    if (!data || len < 6 || !ntt_dtm_peer_address_valid(data, local) ||
+        local[5] != data[5] || local[4] != data[4] || local[3] != data[3])
+    {
+        DBGPRINT("[NTT_PEER][FIX3] invalid peer address");
+        return;
+    }
+
+    bt_bdaddr_t peerAddress;
+    memcpy(peerAddress.address, data, 6);
+    const uint32_t role = (data[0] & 0x01) ? IBRT_SLAVE : IBRT_MASTER;
+    struct nvrecord_env_t *env = NULL;
+    bool same = nv_record_env_get(&env) == 0 && env &&
+                env->ibrt_mode.mode == role &&
+                memcmp(env->ibrt_mode.record.bdAddr.address, data, 6) == 0;
+
+    if (!same)
+    {
+        nv_record_update_ibrt_info(role, &peerAddress);
+        env = NULL;
+        if (nv_record_env_get(&env) != 0 || !env ||
+            env->ibrt_mode.mode != role ||
+            memcmp(env->ibrt_mode.record.bdAddr.address, data, 6) != 0)
+        {
+            DBGPRINT("[NTT_PEER][FIX3] NV verify failed, no ACK/reset");
+            return;
+        }
+        s_ntt_peer_reboot_pending = true;
+    }
+
+    if (ntt_dut_speech_tx_1mic_ns_bypass_get())
+        s_ntt_peer_reboot_pending = true;
+
+    /* Match original MP reply format, before the blocking Flash flush. */
+    uint8_t ack[5] = {0x55, 0xAA, 'O', 'K', 0};
+    ack[4] = crc8(ack, 4);
+    DBGPRINT("[NTT_PEER][FIX3] ACK queue same=%d pending=%d elapsed=%u ms",
+             same, s_ntt_peer_reboot_pending, TICKS_TO_MS(hal_sys_timer_get() - start));
+    int ret = communication_send_buf_wait(ack, sizeof(ack), 150);
+    DBGPRINT("[NTT_PEER][FIX3] ACK TX done ret=%d elapsed=%u ms",
+             ret, TICKS_TO_MS(hal_sys_timer_get() - start));
+
+    /* Flush even if TX failed; don't reboot until the case can retry the ACK. */
+    if (s_ntt_peer_reboot_pending)
+        nv_record_flash_flush();
+
+    if (ret != 0)
+    {
+        DBGPRINT("[NTT_PEER][FIX3] ACK not confirmed, keep UART for retry");
+        return;
+    }
+
+    if (!s_ntt_peer_reboot_pending)
+    {
+        DBGPRINT("[NTT_PEER][FIX3] same peer ACK, no reset");
+        return;
+    }
+
+    DBGPRINT("[NTT_PEER][FIX3] ACK sent and NV flushed -> reboot normal");
+    if (s_ntt_dtm_pair_timer)
+        osTimerStop(s_ntt_dtm_pair_timer);
+    ntt_dut_speech_tx_1mic_ns_bypass_set(0);
+    osDelay(30);
+    communication_stop();
+    osDelay(30);
+    (void)app_reset();
 }
 
 static void wired_uart_remove_all_phone_paired_list(void)

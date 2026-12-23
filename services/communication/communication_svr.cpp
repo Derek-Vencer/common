@@ -99,6 +99,11 @@ osThreadDef(communication_thread, osPriorityHigh, 1, 2048, "communication_server
 
 static bool uart_opened = false;
 static int uart_error_detected = 0;
+/* Tracked TX is used only by the serialized 1-Wire peer-binding handler. */
+static uint32_t s_ntt_tx_ticket = 0;
+static volatile uint32_t s_ntt_tx_done_ticket = 0;
+static volatile int s_ntt_tx_done_result = -1;
+static volatile int s_ntt_tx_dma_error = 0;
 
 #if defined(UART_DEVICE_UART2)
 static const enum HAL_UART_ID_T comm_uart = HAL_UART_ID_2;
@@ -259,6 +264,7 @@ static void uart_tx_dma_handler(uint32_t xfer_size, int dma_error)
     memset(&msg, 0, sizeof(COMMUNICATION_MAIL));
 
     COMMUNICATION_TRACE(1,"UART-TX size:%d dma_error=%d", xfer_size, dma_error);
+    s_ntt_tx_dma_error = dma_error;
 
     osSignalSet(communication_tid, COMMAND_TRANSMITTED_SIGNAL);
 
@@ -508,19 +514,46 @@ static void communication_process(COMMUNICATION_MAIL* mail_p)
     memset(&msg, 0, sizeof(COMMUNICATION_MAIL));
     switch (mail_p->message) {
         case COMMUNICATION_MSG_TX_REQ:
+        {
             command_block_p = (COMMAND_BLOCK *)mail_p->parms2;
+            const uint32_t ticket = mail_p->parms1;
+            int tracked_result = 0;
             COMMUNICATION_TRACE(1,"UART TX:%d", command_block_p->cmd_len);
             COMMUNICATION_DUMP8("%02x ", command_block_p->cmd_buf, command_block_p->cmd_len);
             uart_rx_dma_stop();
             communication_io_mode_switch(COMMUNICATION_MODE_TX);
             osSignalClear(communication_tid, COMMAND_TRANSMITTED_SIGNAL);
-            hal_uart_dma_send(comm_uart, command_block_p->cmd_buf, command_block_p->cmd_len, NULL, NULL);
-            evt = osSignalWait(COMMAND_TRANSMITTED_SIGNAL, 1000);
-            if (evt.status== osEventTimeout){
-                ASSERT(0, "%s osEventTimeout", __func__);
+            s_ntt_tx_dma_error = 0;
+            int tx_ret = hal_uart_dma_send(comm_uart, command_block_p->cmd_buf, command_block_p->cmd_len, NULL, NULL);
+            if (ticket && tx_ret != 0)
+            {
+                tracked_result = -2;
+            }
+            else
+            {
+                evt = osSignalWait(COMMAND_TRANSMITTED_SIGNAL, 1000);
+                if (evt.status == osEventTimeout)
+                {
+                    if (!ticket)
+                        ASSERT(0, "%s osEventTimeout", __func__);
+                    else
+                    {
+                        hal_uart_stop_dma_send(comm_uart);
+                        tracked_result = -3;
+                    }
+                }
+                else if (ticket && (evt.status != osEventSignal || s_ntt_tx_dma_error))
+                    tracked_result = -4;
             }
             communication_command_block_free(command_block_p);
-            while (!hal_uart_get_flag(comm_uart).TXFE || hal_uart_get_flag(comm_uart).BUSY){
+            const uint32_t drain_start = hal_sys_timer_get();
+            while (!hal_uart_get_flag(comm_uart).TXFE || hal_uart_get_flag(comm_uart).BUSY)
+            {
+                if (ticket && TICKS_TO_MS(hal_sys_timer_get() - drain_start) >= 100)
+                {
+                    tracked_result = -5;
+                    break;
+                }
                 osThreadYield();
             }
             communication_io_mode_switch(COMMUNICATION_MODE_RX);
@@ -528,7 +561,13 @@ static void communication_process(COMMUNICATION_MAIL* mail_p)
                 uart_rx_dma_start();
                 uart_rx_idle_timer_start();
             }
+            if (ticket)
+            {
+                s_ntt_tx_done_result = tracked_result;
+                s_ntt_tx_done_ticket = ticket;
+            }
             break;
+        }
         case COMMUNICATION_MSG_TX_DONE:
             break;
         case COMMUNICATION_MSG_RX_REQ:
@@ -673,6 +712,44 @@ int communication_send_buf(uint8_t * buf, uint8_t len)
     cmd_blk->cmd_len = len;
     communication_send_command(cmd_blk);
     return 0;
+}
+
+/* Wait for this exact frame to leave the UART (DMA + TX FIFO/shift register).
+ * Only the application thread's serialized CMD_SET_MAC handler calls this.
+ * A timeout does not acknowledge completion or permit a reboot.
+ */
+int communication_send_buf_wait(uint8_t *buf, uint8_t len, uint32_t timeout_ms)
+{
+    if (!uart_opened || !communication_init_ok || !communication_tid ||
+        osThreadGetId() == communication_tid || !buf || !len || len > COMMAND_LEN_MAX)
+        return -1;
+
+    COMMAND_BLOCK *cmd_blk = NULL;
+    communication_command_block_alloc(&cmd_blk);
+    memcpy(cmd_blk->cmd_buf, buf, len);
+    cmd_blk->cmd_len = len;
+
+    uint32_t ticket = ++s_ntt_tx_ticket;
+    if (!ticket)
+        ticket = ++s_ntt_tx_ticket;
+    COMMUNICATION_MAIL mail = {0};
+    mail.message = COMMUNICATION_MSG_TX_REQ;
+    mail.parms1 = ticket;
+    mail.parms2 = (uint32_t)cmd_blk;
+    if (communication_mailbox_put(&mail) != osOK)
+    {
+        communication_command_block_free(cmd_blk);
+        return -2;
+    }
+
+    const uint32_t start = hal_sys_timer_get();
+    while (s_ntt_tx_done_ticket != ticket)
+    {
+        if (TICKS_TO_MS(hal_sys_timer_get() - start) >= timeout_ms)
+            return -3;
+        osDelay(1);
+    }
+    return s_ntt_tx_done_result;
 }
 
 #ifdef BESUI_1WIRE_EN
