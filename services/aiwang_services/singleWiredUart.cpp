@@ -939,6 +939,44 @@ extern "C" void ntt_dut_1wire_init(void)
     DBGPRINT("[DUT] 1-Wire RX Ready");
 }
 
+/* DTM-only recovery: allow the asynchronous Freeman transition to settle.
+ * Never clear NV records or restart Freeman from this timer.
+ * The NS bypass flag is the existing DTM lifetime gate.
+ */
+static osTimerId s_ntt_dtm_pair_timer = NULL;
+static void ntt_dtm_pair_check(void const *arg)
+{
+    (void)arg;
+    if (!ntt_dut_speech_tx_1mic_ns_bypass_get())
+    {
+        osTimerStop(s_ntt_dtm_pair_timer);
+        DBGPRINT("[NTT_DTM_PAIR] recovery stopped");
+        return;
+    }
+
+    if (!app_ibrt_if_is_in_freeman_mode() ||
+        bts_tws_if_is_tws_link_connected() ||
+        app_bt_ibrt_has_mobile_link_connected())
+        return;
+
+    if (!app_ui_in_pairing_mode())
+    {
+        DBGPRINT("[NTT_DTM_PAIR] recover UI pairing");
+        enable_pair_status(1);
+        set_pair_status(0);
+        set_er_discover_connectable_status(1);
+        app_ui_enter_pairing_mode(IBRT_UI_DISABLE_BT_SCAN_TIMEOUT, false);
+    }
+
+    if (app_bt_get_curr_access_mode() != BTIF_BAM_GENERAL_ACCESSIBLE)
+    {
+        set_er_discover_connectable_status(1);
+        DBGPRINT("[NTT_DTM_PAIR] request access=0x03");
+        app_bt_set_access_mode(BTIF_BAM_GENERAL_ACCESSIBLE);
+    }
+}
+osTimerDef(NTT_DTM_PAIR_CHECK, ntt_dtm_pair_check);
+
 extern "C" void dtm_enter_pairing_mode(void)
 {
     bool tws_connected;
@@ -975,6 +1013,12 @@ extern "C" void dtm_enter_pairing_mode(void)
      * The Freeman state machine handles the TWS transition.
      */
     app_ibrt_if_enter_freeman_pairing();
+    if (s_ntt_dtm_pair_timer == NULL)
+        s_ntt_dtm_pair_timer = osTimerCreate(osTimer(NTT_DTM_PAIR_CHECK), osTimerPeriodic, NULL);
+
+    if (s_ntt_dtm_pair_timer == NULL ||
+        osTimerStart(s_ntt_dtm_pair_timer, 1000) != osOK)
+        DBGPRINT("[NTT_DTM_PAIR] recovery timer start failed");
 
     set_pair_status(0);
     set_er_discover_connectable_status(1);
