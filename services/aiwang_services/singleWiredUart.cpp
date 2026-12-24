@@ -981,6 +981,25 @@ int ntt_dtm_nv_peer_state(bool report)
 static osTimerId s_ntt_dtm_pair_timer = NULL;
 static uint8_t s_ntt_dtm_freeman_wait_checks = 0;
 static uint8_t s_ntt_dtm_freeman_retries = 0;
+static bool s_ntt_dtm_ready_reported = false;
+
+/* The SDK pairing wrapper injects CASE_OPEN before FREE_MAN_MODE.
+ * For an unbound unit, use the same direct event as the SDK free_man_test.
+ * Keep the existing wrapper for explicitly requested DTM on bound units.
+ */
+static void ntt_dtm_request_freeman(void)
+{
+    if (ntt_dtm_nv_peer_state(false) == 0)
+    {
+        DBGPRINT("[NTT_DTM_PAIR][FIX4] direct FREE_MAN_MODE, no CASE_OPEN");
+        app_ibrt_if_event_entry(APP_UI_EV_FREE_MAN_MODE);
+    }
+    else
+    {
+        app_ibrt_if_enter_freeman_pairing();
+    }
+}
+
 static void ntt_dtm_pair_check(void const *arg)
 {
     (void)arg;
@@ -994,6 +1013,8 @@ static void ntt_dtm_pair_check(void const *arg)
     if (bts_tws_if_is_tws_link_connected() || app_bt_ibrt_has_mobile_link_connected())
         return;
 
+    /* Keep the unconnected DTM unit awake even during the asynchronous entry. */
+    app_bt_reset_delay_power_off();
     if (!app_ibrt_if_is_in_freeman_mode())
     {
         if (!bts_tws_if_is_tws_link_connecting() &&
@@ -1001,15 +1022,14 @@ static void ntt_dtm_pair_check(void const *arg)
         {
             s_ntt_dtm_freeman_wait_checks = 0;
             ++s_ntt_dtm_freeman_retries;
-            DBGPRINT("[NTT_DTM_PAIR][FIX3] retry Freeman=%d", s_ntt_dtm_freeman_retries);
-            app_ibrt_if_enter_freeman_pairing();
+            DBGPRINT("[NTT_DTM_PAIR][FIX4] retry Freeman=%d", s_ntt_dtm_freeman_retries);
+            ntt_dtm_request_freeman();
         }
         return;
     }
     s_ntt_dtm_freeman_wait_checks = 0;
 
-    /* Keep the DTM unit awake and pairing after SDK timeout. */
-    app_bt_reset_delay_power_off();
+    /* Recover pairing after SDK timeout, without another CASE_OPEN. */
     if (!app_ui_in_pairing_mode())
     {
         DBGPRINT("[NTT_DTM_PAIR] recover UI pairing");
@@ -1025,6 +1045,11 @@ static void ntt_dtm_pair_check(void const *arg)
         set_er_discover_connectable_status(1);
         DBGPRINT("[NTT_DTM_PAIR] request access=0x03");
         app_bt_set_access_mode(BTIF_BAM_GENERAL_ACCESSIBLE);
+    }
+    else if (app_ui_in_pairing_mode() && !s_ntt_dtm_ready_reported)
+    {
+        s_ntt_dtm_ready_reported = true;
+        DBGPRINT("[NTT_DTM_PAIR][FIX4] READY freeman=1 ui=1 access=3");
     }
 }
 osTimerDef(NTT_DTM_PAIR_CHECK, ntt_dtm_pair_check);
@@ -1067,16 +1092,16 @@ extern "C" void dtm_enter_pairing_mode(void)
      */
     s_ntt_dtm_freeman_wait_checks = 0;
     s_ntt_dtm_freeman_retries = 0;
-    app_ibrt_if_enter_freeman_pairing();
+    s_ntt_dtm_ready_reported = false;
+    set_pair_status(0);
+    set_er_discover_connectable_status(1);
+    ntt_dtm_request_freeman();
     if (s_ntt_dtm_pair_timer == NULL)
         s_ntt_dtm_pair_timer = osTimerCreate(osTimer(NTT_DTM_PAIR_CHECK), osTimerPeriodic, NULL);
 
     if (s_ntt_dtm_pair_timer == NULL ||
         osTimerStart(s_ntt_dtm_pair_timer, 1000) != osOK)
         DBGPRINT("[NTT_DTM_PAIR] recovery timer start failed");
-
-    set_pair_status(0);
-    set_er_discover_connectable_status(1);
 
     app_bt_reset_delay_power_off();
     wired_uart_get_battery_level();
@@ -1094,7 +1119,7 @@ extern "C" void dtm_enter_pairing_mode(void)
 void ntt_dtm_boot_enter(void)
 {
     ntt_dut_speech_tx_1mic_ns_bypass_set(1);
-    DBGPRINT("[NTT_DTM_PAIR][FIX2] AUTO DTM, TX 1Mic NS -> BYPASS");
+    DBGPRINT("[NTT_DTM_PAIR][FIX4] AUTO DTM, TX 1Mic NS -> BYPASS");
     dtm_enter_pairing_mode();
 }
 

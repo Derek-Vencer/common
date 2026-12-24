@@ -100,6 +100,9 @@ extern void app_ibrt_customif_cmd_sync_battery_level(uint8_t current_level);
 /* Explicit UART 0x07 open-case authorization; never inferred from IN_CASE. */
 extern "C" bool ntt_case_open_reconnect_authorized(void);
 extern "C" bool ntt_ota_mobile_reconnect_authorized(void);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+extern int ntt_dtm_nv_peer_state(bool report);
+#endif
 
 /* Implemented by the Sparrow BLE service: proactive battery 0x31 Notify. */
 extern void sparrow_push_battery_level_notify(bool slave_disconnected);
@@ -490,8 +493,19 @@ EARBUDS_TRACE(0,
         select_sco_device,
         hfp_dev);
 
-    if ((select_sco_device != BT_DEVICE_INVALID_ID) ||
-        (hfp_dev != BT_DEVICE_INVALID_ID))
+    bool reject_active_call = (select_sco_device != BT_DEVICE_INVALID_ID) ||
+                              (hfp_dev != BT_DEVICE_INVALID_ID);
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+    /* An idle HFP device slot is not an active call on an unbound DTM unit. */
+    if (ntt_dut_speech_tx_1mic_ns_bypass_get() &&
+        ntt_dtm_nv_peer_state(false) == 0 &&
+        !app_bt_ibrt_has_mobile_link_connected() &&
+        select_sco_device == BT_DEVICE_INVALID_ID)
+    {
+        reject_active_call = false;
+    }
+#endif
+    if (reject_active_call)
     {
         EARBUDS_TRACE(0,
             "[NTT_HFP_PAIR] call active, reject mobile pairing mode");
@@ -2168,6 +2182,17 @@ bool app_ibrt_customif_custom_disallow_reconnect_mob_callback(const bt_bdaddr_t*
 
 bool app_ibrt_customif_custom_disallow_reconnect_tws_callback(void)
 {
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+    /* Never start a TWS reconnect to an erased, zero or self peer address.
+     * Also covers CASE_OPEN queued before the auto DTM entry.
+     * A verified 0x0A peer write restores the normal policy.
+     */
+    if (ntt_dtm_nv_peer_state(false) == 0)
+    {
+        EARBUDS_TRACE(0, "[NTT_DTM_PAIR][FIX4] block TWS reconnect: unbound NV peer");
+        return true;
+    }
+#endif
     bool ret = false;
     if (ibrt_ext_conn_policy_client_cb && ibrt_ext_conn_policy_client_cb->disallow_start_reconnect_tws_hook) {
         ret = ibrt_ext_conn_policy_client_cb->disallow_start_reconnect_tws_hook();
