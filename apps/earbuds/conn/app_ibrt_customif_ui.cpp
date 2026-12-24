@@ -21,6 +21,8 @@
 #include "app_ibrt_customif_ui.h"
 #include "bluetooth_bt_api.h"
 #include "me_api.h"
+#include "factory_section.h"
+#include "besbt.h"
 #include "app_vendor_cmd_evt.h"
 #include "besaud_api.h"
 #include "app_battery.h"
@@ -2435,6 +2437,39 @@ void app_ibrt_customif_pre_handle_box_event_callback(app_ui_evt_t box_evt)
     }
 }
 
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+/* Auto DTM has no valid master peer. Restore the physical address only in RAM
+ * and in the controller. Never write Factory Sector, NV peer or NV role.
+ * Called from the BT thread before the DTM scan is enabled.
+ */
+bool ntt_dtm_restore_factory_bt_address(void)
+{
+    if (ntt_dtm_nv_peer_state(false) != 0)
+        return false;
+
+    const uint8_t *factory = factory_section_get_bt_address();
+    ibrt_ctrl_t *ctrl = app_tws_ibrt_get_bt_ctrl_ctx();
+    static const uint8_t empty[6] = {0};
+    static const uint8_t erased[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    if (!ctrl || !factory || !memcmp(factory, empty, 6) ||
+        !memcmp(factory, erased, 6))
+    {
+        EARBUDS_TRACE(0, "[NTT_DTM_ADDR][FIX5] invalid factory address or ctrl");
+        return false;
+    }
+
+    EARBUDS_TRACE(0, "[NTT_DTM_ADDR][FIX5] runtime local before:");
+    EARBUDS_DUMP8("%02X ", ctrl->local_addr.address, 6);
+    memcpy(ctrl->local_addr.address, factory, 6);
+    bt_set_local_address(ctrl->local_addr.address);
+    bt_status_t ret = btif_me_set_bt_address(ctrl->local_addr.address);
+    EARBUDS_TRACE(2, "[NTT_DTM_ADDR][FIX5] factory local applied, ret=%d nv_role=%d",
+                  ret, ctrl->nv_role);
+    EARBUDS_DUMP8("%02X ", ctrl->local_addr.address, 6);
+    return ret == BT_STS_SUCCESS || ret == BT_STS_PENDING;
+}
+#endif
+
 /*
 * custom reconfig bd_addr
 */
@@ -2445,6 +2480,19 @@ void app_ibrt_customif_ui_reconfig_bd_addr(bt_bdaddr_t local_addr, bt_bdaddr_t p
     p_ibrt_ctrl->local_addr = local_addr;
     p_ibrt_ctrl->peer_addr  = peer_addr;
     p_ibrt_ctrl->nv_role    = nv_role;
+
+#if defined(IBRT) && defined(IBRT_UI) && defined(BT_SVC_FW_PRODUCT_EARBUDS) && defined(SUPPORT_SINGLE_WIRE_COM) && defined(POWER_ON_ENTER_TWS_PAIRING_ENABLED)
+    /* Do not replace an unbound DTM slave's local address with its erased peer.
+     * Once 0x0A writes a valid NV peer, the original shared-address policy runs.
+     */
+    if (!p_ibrt_ctrl->is_ibrt_search_ui &&
+        ntt_dut_speech_tx_1mic_ns_bypass_get() &&
+        ntt_dtm_nv_peer_state(false) == 0)
+    {
+        (void)ntt_dtm_restore_factory_bt_address();
+        return;
+    }
+#endif
 
     if (!p_ibrt_ctrl->is_ibrt_search_ui)
     {

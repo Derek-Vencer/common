@@ -2265,8 +2265,19 @@ void app_ibrt_init(void)
     if (ntt_boot_dtm)
     {
         extern void ntt_dtm_boot_enter(void);
+        extern bool ntt_dtm_restore_factory_bt_address(void);
         MAIN_TRACE(0, "[NTT_BOOT][FIX2] unbound NV peer -> DTM");
-        ntt_dtm_boot_enter();
+        /* SDK startup may have used an erased peer as the slave local address.
+         * Repair it after IBRT initialization, before requesting Freeman/scan.
+         */
+        if (ntt_dtm_restore_factory_bt_address())
+        {
+            ntt_dtm_boot_enter();
+        }
+        else
+        {
+            MAIN_TRACE(0, "[NTT_DTM_ADDR][FIX5] address restore failed, skip DTM scan");
+        }
     }
 #endif
     wired_uart_get_battery_level();
